@@ -5080,19 +5080,21 @@ button:active {
   margin-top: 10px;
 }
 
-/* Scelta della modalità (Ripetute/Fartlek/Curve) prima dei blocchi veri e
-   propri — stesso ruolo della checkbox "Giorno di forza" qui sopra, ma a
-   3 vie invece che un on/off: scegliendo Fartlek o Curve, il blocco
-   sostituisce del tutto quello di ripetute (vedi masterSeriesCorsaMode),
-   niente da aggiungere/eliminare a mano. */
+/* Scelta della modalità (Ripetute/Forza/Fartlek/Curve), tutte e 4 a vicenda
+   esclusive — non più una checkbox "Giorno di forza" separata affiancata al
+   selettore fartlek/curve, un solo gruppo di pulsanti. Griglia 2×2: prima
+   riga Ripetute/Forza, seconda Fartlek/Curve (vedi MASTER_MODES, stesso
+   ordine). Scegliendo una modalità diversa da Ripetute, il contenuto di
+   quella corrente sostituisce del tutto blocchi/giorno di forza (vedi
+   masterSeriesMode), niente da aggiungere/eliminare a mano. */
 .mseries-mode-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
   margin-bottom: 10px;
 }
 
 .mseries-mode-btn {
-  flex: 1 1 0;
   padding: 8px;
   border-radius: 10px;
   border: 1px solid var(--card-border);

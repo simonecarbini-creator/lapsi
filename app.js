@@ -1,5 +1,5 @@
-const APP_BUILD = '2026-12-04a';
-console.log('[Lapsi] build', APP_BUILD, '— filtro data concorsi, resoconto recupero ×N nel blocco, scroll su nuovo blocco, selettore Fartlek/Curve, ordine riepilogo allenamento, test da rifare esclude esiti decisi');
+const APP_BUILD = '2026-12-04b';
+console.log('[Lapsi] build', APP_BUILD, '— "Giorno di forza" diventa un pulsante di modalità (Ripetute/Forza/Fartlek/Curve) invece di una checkbox separata');
 
 // Autodifesa contro l'HTML in cache: su iPhone, un'icona salvata in Home può
 // restare bloccata su un index.html vecchio mentre questo script (grazie al
@@ -6607,28 +6607,36 @@ function masterSeriesGetState(athleteId) {
   return masterSeriesState.get(athleteId);
 }
 
-// Fartlek e curve sono scelte di modalità, non blocchi aggiuntivi da
-// affiancare alle ripetute (vedi masterSeriesCorsaModeMarkup): quando
-// attive, state.blocks contiene SOLO quel blocco, mai dedotto da un campo
-// a parte — più semplice e niente stato da tenere sincronizzato altrove
-// (copia/incolla, modifica di un allenamento salvato, ecc.).
-function masterSeriesCorsaMode(state) {
+// Forza/fartlek/curve sono scelte di modalità, mutuamente esclusive con le
+// ripetute e tra loro (vedi masterSeriesModeMarkup) — non più una checkbox
+// "Giorno di forza" separata affiancata al selettore fartlek/curve: tutte e
+// 4 insieme, un solo gruppo di pulsanti. Fartlek/curve attive = state.blocks
+// contiene SOLO quel blocco; forza attiva = state.strength.enabled, mai
+// dedotto da campi a parte — più semplice e niente stato da tenere
+// sincronizzato altrove (copia/incolla, modifica di un allenamento salvato).
+function masterSeriesMode(state) {
+  if (state.strength.enabled) {
+    return 'forza';
+  }
   if (state.blocks.length === 1 && (state.blocks[0].kind === 'fartlek' || state.blocks[0].kind === 'curve')) {
     return state.blocks[0].kind;
   }
   return 'ripetute';
 }
 
-const MASTER_CORSA_MODES = [
+// Ordine pensato per una griglia 2×2 (vedi .mseries-mode-row in CSS): prima
+// riga Ripetute/Forza, seconda Fartlek/Curve.
+const MASTER_MODES = [
   ['ripetute', 'Ripetute'],
+  ['forza', 'Forza'],
   ['fartlek', 'Fartlek'],
   ['curve', 'Curve'],
 ];
 
-function masterSeriesCorsaModeMarkup(entryId, mode) {
+function masterSeriesModeMarkup(entryId, mode) {
   return `
     <div class="mseries-mode-row">
-      ${MASTER_CORSA_MODES.map(([value, label]) => `
+      ${MASTER_MODES.map(([value, label]) => `
         <button type="button" class="mseries-mode-btn${mode === value ? ' mseries-mode-btn-active' : ''}" data-mode="${value}" data-id="${entryId}">${escapeHtml(label)}</button>
       `).join('')}
     </div>
@@ -7219,6 +7227,9 @@ function masterSeriesUpdateStrengthCorsaTotal(inputEl, strength) {
 }
 
 function masterSeriesStrengthMarkup(strength, vam = null) {
+  if (!strength.enabled) {
+    return '';
+  }
   const { volumeLine, eccentricLine } = masterSeriesStrengthSummaryLines(strength);
   // Dopo l'ULTIMO blocco di corsa (non dopo l'ultimo oggetto in assoluto,
   // che potrebbe essere un esercizio) il totale di tutti i blocchi di
@@ -7234,28 +7245,20 @@ function masterSeriesStrengthMarkup(strength, vam = null) {
     const itemHtml = masterSeriesStrengthItemMarkup(item, vam);
     return i === lastRepeatIndex ? `${itemHtml}${masterSeriesStrengthCorsaTotalMarkup(corsaTotalMeters)}` : itemHtml;
   }).join('');
-  const body = strength.enabled ? `
-    <div class="mseries-strength-body">
-      <p class="mseries-strength-intro">Si somma come volume equivalente a quello delle ripetute qui sotto: cambia il passo con cui vengono calcolate, non il loro volume "vero" mostrato una volta calcolate.</p>
-      ${itemsMarkup}
-      <div class="mseries-strength-add-row">
-        <button type="button" class="mseries-strength-add-btn">${MTEST_PLUS_ICON} Aggiungi esercizio</button>
-        <button type="button" class="mseries-strength-add-repeat-btn">${MTEST_PLUS_ICON} Aggiungi blocco di corsa</button>
-        <button type="button" class="mseries-strength-add-rest-btn">${MTEST_PLUS_ICON} Aggiungi riposo</button>
-        ${masterSeriesStrengthClipboard ? `<button type="button" class="mseries-strength-paste-btn">${MTEST_COPY_ICON} Incolla</button>` : ''}
-      </div>
-      ${volumeLine}
-      ${eccentricLine}
-    </div>
-  ` : '';
   return `
     <div class="mseries-strength">
-      <label class="mseries-checkbox">
-        <input type="checkbox" class="mseries-strength-toggle"${strength.enabled ? ' checked' : ''} />
-        <span class="mseries-checkbox-box">${MTEST_CHECK_ICON}</span>
-        <span class="mseries-checkbox-label">Giorno di forza (salite, gradoni, balzi)</span>
-      </label>
-      ${body}
+      <div class="mseries-strength-body">
+        <p class="mseries-strength-intro">Si somma come volume equivalente a quello delle ripetute qui sotto: cambia il passo con cui vengono calcolate, non il loro volume "vero" mostrato una volta calcolate.</p>
+        ${itemsMarkup}
+        <div class="mseries-strength-add-row">
+          <button type="button" class="mseries-strength-add-btn">${MTEST_PLUS_ICON} Aggiungi esercizio</button>
+          <button type="button" class="mseries-strength-add-repeat-btn">${MTEST_PLUS_ICON} Aggiungi blocco di corsa</button>
+          <button type="button" class="mseries-strength-add-rest-btn">${MTEST_PLUS_ICON} Aggiungi riposo</button>
+          ${masterSeriesStrengthClipboard ? `<button type="button" class="mseries-strength-paste-btn">${MTEST_COPY_ICON} Incolla</button>` : ''}
+        </div>
+        ${volumeLine}
+        ${eccentricLine}
+      </div>
     </div>
   `;
 }
@@ -8428,7 +8431,7 @@ function masterSeriesBuilderMarkup(entry) {
       : null;
     const compareOn = !!(savedTraining && state.compare);
     // Riposo/fartlek/curve non hanno un volume/ripetute reali: con SOLO
-    // uno di questi (vedi masterSeriesCorsaMode) non ha senso mostrare
+    // uno di questi (vedi masterSeriesMode) non ha senso mostrare
     // "Volume: 0,00 km (0 ripetute)".
     const hasBlocks = expandedBlocks.some((block) => block.kind !== 'rest' && block.kind !== 'fartlek' && block.kind !== 'curve');
     // I "blocchi di corsa" del giorno di forza sono ripetute vere e proprie
@@ -8510,21 +8513,22 @@ function masterSeriesBuilderMarkup(entry) {
   }
 
   // Fartlek/curve: un solo blocco esclusivo (niente "Aggiungi blocco" da
-  // tenere intorno) — vedi masterSeriesCorsaMode. Il pulsante Elimina
-  // sparisce, si torna a "Ripetute" (o un'altra modalità) dal selettore
-  // sopra, non cancellando il blocco a mano.
-  const corsaMode = masterSeriesCorsaMode(state);
-  const blocksMarkup = state.blocks
-    .map((block, index) => masterSeriesBlockUnitMarkup(block, index, vam, corsaMode === 'ripetute' && (index !== 0 || state.strength.enabled)))
+  // tenere intorno) — vedi masterSeriesMode. Il pulsante Elimina sparisce,
+  // si torna a "Ripetute" (o un'altra modalità) dal selettore sopra, non
+  // cancellando il blocco a mano. Forza: niente blocchi di ripetute propri,
+  // solo gli esercizi/blocchi di corsa dentro masterSeriesStrengthMarkup.
+  const mode = masterSeriesMode(state);
+  const blocksMarkup = mode === 'forza' ? '' : state.blocks
+    .map((block, index) => masterSeriesBlockUnitMarkup(block, index, vam, mode === 'ripetute' && index !== 0))
     .join('');
 
   return `
     <div class="mtest-proj-group mseries-proj-group">
       <span class="mtest-proj-group-label mtest-proj-group-label-thousand">Ripetute</span>
+      ${masterSeriesModeMarkup(entry.id, mode)}
       ${masterSeriesStrengthMarkup(state.strength, vam)}
-      ${state.strength.enabled ? '' : masterSeriesCorsaModeMarkup(entry.id, corsaMode)}
       <div class="mseries-blocks">${blocksMarkup}</div>
-      ${state.strength.enabled || corsaMode !== 'ripetute' ? '' : `
+      ${mode !== 'ripetute' ? '' : `
         <div class="mseries-add-row">
           <button type="button" class="mseries-add-block-btn" data-id="${entry.id}">${MTEST_PLUS_ICON} Aggiungi blocco</button>
           <button type="button" class="mseries-add-rest-btn" data-id="${entry.id}">${MTEST_PLUS_ICON} Aggiungi riposo</button>
@@ -10054,13 +10058,19 @@ async function handleMasterListClick(event) {
     const athleteId = modeBtn.dataset.id;
     const state = masterSeriesGetState(athleteId);
     const mode = modeBtn.dataset.mode;
-    if (masterSeriesCorsaMode(state) !== mode) {
-      if (mode === 'fartlek') {
-        state.blocks = [masterSeriesDefaultFartlek()];
-      } else if (mode === 'curve') {
-        state.blocks = [masterSeriesDefaultCurve()];
+    if (masterSeriesMode(state) !== mode) {
+      if (mode === 'forza') {
+        state.strength.enabled = true;
+        masterSeriesApplyStrengthToggle(state);
       } else {
-        state.blocks = [masterSeriesDefaultBlock()];
+        state.strength.enabled = false;
+        if (mode === 'fartlek') {
+          state.blocks = [masterSeriesDefaultFartlek()];
+        } else if (mode === 'curve') {
+          state.blocks = [masterSeriesDefaultCurve()];
+        } else {
+          state.blocks = [masterSeriesDefaultBlock()];
+        }
       }
       state.showResults = false;
       renderMaster();
@@ -10170,16 +10180,6 @@ async function handleMasterListClick(event) {
   if (restRecActiveInput) {
     const state = masterSeriesGetState(restRecActiveInput.closest('.athlete-item').dataset.id);
     masterSeriesFindBlock(restRecActiveInput).recActive = restRecActiveInput.checked;
-    state.showResults = false;
-    renderMaster();
-    return;
-  }
-
-  const strengthToggle = event.target.closest('.mseries-strength-toggle');
-  if (strengthToggle) {
-    const state = masterSeriesGetState(strengthToggle.closest('.athlete-item').dataset.id);
-    state.strength.enabled = strengthToggle.checked;
-    masterSeriesApplyStrengthToggle(state);
     state.showResults = false;
     renderMaster();
     return;
@@ -11881,24 +11881,24 @@ function milSeriesFindExercise(inputEl) {
 }
 
 function milSeriesEditorMarkup() {
-  const corsaMode = masterSeriesCorsaMode(milSeriesState);
-  const blocksMarkup = milSeriesState.blocks
-    .map((block, index) => masterSeriesBlockUnitMarkup(block, index, null, corsaMode === 'ripetute' && (index !== 0 || milSeriesState.strength.enabled)))
+  const mode = masterSeriesMode(milSeriesState);
+  const blocksMarkup = mode === 'forza' ? '' : milSeriesState.blocks
+    .map((block, index) => masterSeriesBlockUnitMarkup(block, index, null, mode === 'ripetute' && index !== 0))
     .join('');
-  const modeMarkup = milSeriesState.strength.enabled ? '' : `
+  const modeMarkup = `
     <div class="mseries-mode-row">
-      ${MASTER_CORSA_MODES.map(([value, label]) => `
-        <button type="button" class="mseries-mode-btn${corsaMode === value ? ' mseries-mode-btn-active' : ''}" data-mode="${value}" id="mil-series-mode-${value}">${escapeHtml(label)}</button>
+      ${MASTER_MODES.map(([value, label]) => `
+        <button type="button" class="mseries-mode-btn${mode === value ? ' mseries-mode-btn-active' : ''}" data-mode="${value}" id="mil-series-mode-${value}">${escapeHtml(label)}</button>
       `).join('')}
     </div>
   `;
   return `
     <div class="mil-series-panel">
       <p class="vsp-intro">Configura l'allenamento: vale per tutti gli atleti ancora in corso, ciascuno sul proprio passo.</p>
-      ${masterSeriesStrengthMarkup(milSeriesState.strength)}
       ${modeMarkup}
+      ${masterSeriesStrengthMarkup(milSeriesState.strength)}
       <div class="mseries-blocks">${blocksMarkup}</div>
-      ${milSeriesState.strength.enabled || corsaMode !== 'ripetute' ? '' : `
+      ${mode !== 'ripetute' ? '' : `
         <div class="mseries-add-row">
           <button type="button" class="mseries-add-block-btn" id="mil-series-add-block">${MTEST_PLUS_ICON} Aggiungi blocco</button>
           <button type="button" class="mseries-add-rest-btn" id="mil-series-add-rest">${MTEST_PLUS_ICON} Aggiungi riposo</button>
@@ -12182,13 +12182,19 @@ if (milSeriesBody) {
     const modeBtn = event.target.closest('.mseries-mode-btn');
     if (modeBtn) {
       const mode = modeBtn.dataset.mode;
-      if (masterSeriesCorsaMode(milSeriesState) !== mode) {
-        if (mode === 'fartlek') {
-          milSeriesState.blocks = [masterSeriesDefaultFartlek()];
-        } else if (mode === 'curve') {
-          milSeriesState.blocks = [masterSeriesDefaultCurve()];
+      if (masterSeriesMode(milSeriesState) !== mode) {
+        if (mode === 'forza') {
+          milSeriesState.strength.enabled = true;
+          masterSeriesApplyStrengthToggle(milSeriesState);
         } else {
-          milSeriesState.blocks = [masterSeriesDefaultBlock()];
+          milSeriesState.strength.enabled = false;
+          if (mode === 'fartlek') {
+            milSeriesState.blocks = [masterSeriesDefaultFartlek()];
+          } else if (mode === 'curve') {
+            milSeriesState.blocks = [masterSeriesDefaultCurve()];
+          } else {
+            milSeriesState.blocks = [masterSeriesDefaultBlock()];
+          }
         }
         renderMilSeries();
       }
@@ -12271,14 +12277,6 @@ if (milSeriesBody) {
     const restRecActiveInput = event.target.closest('.mseries-rest-rec-active-input');
     if (restRecActiveInput) {
       milSeriesFindBlock(restRecActiveInput).recActive = restRecActiveInput.checked;
-      return;
-    }
-
-    const strengthToggle = event.target.closest('.mseries-strength-toggle');
-    if (strengthToggle) {
-      milSeriesState.strength.enabled = strengthToggle.checked;
-      masterSeriesApplyStrengthToggle(milSeriesState);
-      renderMilSeries();
       return;
     }
 
