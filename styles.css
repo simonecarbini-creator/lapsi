@@ -4794,6 +4794,21 @@ button:active {
   display: none;
 }
 
+/* Resoconto del gruppo "×N" (vedi masterSeriesGroupRecapText): colore
+   dell'accento già usato per "Aggiungi riposo"/il pulsante "×N" stesso,
+   così si lega visivamente a quel pulsante invece di sembrare un avviso
+   qualunque. */
+.mseries-group-recap {
+  margin-top: 6px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--soglia-color);
+}
+
+.mseries-group-recap[hidden] {
+  display: none;
+}
+
 /* .mseries-result-block di per sé non ha un box (lo stile viene dalle
    tile dentro .calc-output) — un riposo non ha tile, serve un box esplicito
    perché l'intestazione non resti testo nudo in mezzo agli altri risultati. */
@@ -5065,10 +5080,37 @@ button:active {
   margin-top: 10px;
 }
 
+/* Scelta della modalità (Ripetute/Fartlek/Curve) prima dei blocchi veri e
+   propri — stesso ruolo della checkbox "Giorno di forza" qui sopra, ma a
+   3 vie invece che un on/off: scegliendo Fartlek o Curve, il blocco
+   sostituisce del tutto quello di ripetute (vedi masterSeriesCorsaMode),
+   niente da aggiungere/eliminare a mano. */
+.mseries-mode-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.mseries-mode-btn {
+  flex: 1 1 0;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+  background: #fff;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.mseries-mode-btn-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
 .mseries-add-block-btn,
-.mseries-add-rest-btn,
-.mseries-add-fartlek-btn,
-.mseries-add-curve-btn {
+.mseries-add-rest-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5085,9 +5127,7 @@ button:active {
 }
 
 .mseries-add-block-btn:hover,
-.mseries-add-rest-btn:hover,
-.mseries-add-fartlek-btn:hover,
-.mseries-add-curve-btn:hover {
+.mseries-add-rest-btn:hover {
   background: var(--bg-strong);
 }
 

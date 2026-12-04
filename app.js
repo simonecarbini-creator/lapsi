@@ -1,5 +1,5 @@
-const APP_BUILD = '2026-11-02c';
-console.log('[Lapsi] build', APP_BUILD, '— 5 fix: stile bottoni fartlek/curve, titolo fartlek, popup ×N, prefisso Forza, selezione input distanza');
+const APP_BUILD = '2026-12-04a';
+console.log('[Lapsi] build', APP_BUILD, '— filtro data concorsi, resoconto recupero ×N nel blocco, scroll su nuovo blocco, selettore Fartlek/Curve, ordine riepilogo allenamento, test da rifare esclude esiti decisi');
 
 // Autodifesa contro l'HTML in cache: su iPhone, un'icona salvata in Home può
 // restare bloccata su un index.html vecchio mentre questo script (grazie al
@@ -734,6 +734,18 @@ function getFilteredEntries() {
       const aHeight = aBest ? parseFloat(aBest.jumpHeight || 0) : -1;
       const bHeight = bBest ? parseFloat(bBest.jumpHeight || 0) : -1;
       const cmp = sortValue === 'bestjump' ? bHeight - aHeight : aHeight - bHeight;
+      return cmp !== 0 ? cmp : alphaCompare(a, b);
+    }
+
+    if (sortValue === 'concorso-near' || sortValue === 'concorso-far') {
+      // Senza data di concorso non si può dire "vicino" o "lontano": in
+      // fondo all'elenco in entrambi i casi, qualunque sia la direzione.
+      const aTs = parseItDate(a.concorsoDate || '');
+      const bTs = parseItDate(b.concorsoDate || '');
+      if (aTs === null && bTs === null) return alphaCompare(a, b);
+      if (aTs === null) return 1;
+      if (bTs === null) return -1;
+      const cmp = sortValue === 'concorso-near' ? aTs - bTs : bTs - aTs;
       return cmp !== 0 ? cmp : alphaCompare(a, b);
     }
 
@@ -6595,6 +6607,50 @@ function masterSeriesGetState(athleteId) {
   return masterSeriesState.get(athleteId);
 }
 
+// Fartlek e curve sono scelte di modalità, non blocchi aggiuntivi da
+// affiancare alle ripetute (vedi masterSeriesCorsaModeMarkup): quando
+// attive, state.blocks contiene SOLO quel blocco, mai dedotto da un campo
+// a parte — più semplice e niente stato da tenere sincronizzato altrove
+// (copia/incolla, modifica di un allenamento salvato, ecc.).
+function masterSeriesCorsaMode(state) {
+  if (state.blocks.length === 1 && (state.blocks[0].kind === 'fartlek' || state.blocks[0].kind === 'curve')) {
+    return state.blocks[0].kind;
+  }
+  return 'ripetute';
+}
+
+const MASTER_CORSA_MODES = [
+  ['ripetute', 'Ripetute'],
+  ['fartlek', 'Fartlek'],
+  ['curve', 'Curve'],
+];
+
+function masterSeriesCorsaModeMarkup(entryId, mode) {
+  return `
+    <div class="mseries-mode-row">
+      ${MASTER_CORSA_MODES.map(([value, label]) => `
+        <button type="button" class="mseries-mode-btn${mode === value ? ' mseries-mode-btn-active' : ''}" data-mode="${value}" data-id="${entryId}">${escapeHtml(label)}</button>
+      `).join('')}
+    </div>
+  `;
+}
+
+// Un blocco appena aggiunto (qualunque tipo — ripetute, riposo, fartlek,
+// curve, esercizio di forza) può finire sotto la tastiera su mobile,
+// specialmente con più blocchi già presenti sopra: dopo il render lo
+// scrolla in cima allo schermo invece di lasciarlo nascosto. "root" è il
+// contenitore da cercare (card dell'atleta per Master/Mezzofondo,
+// '#mil-series-body' per i Militari).
+function scrollNewBlockIntoView(root, blockId) {
+  if (!root) {
+    return;
+  }
+  const el = root.querySelector(`[data-block-id="${blockId}"], [data-ex-id="${blockId}"]`);
+  if (el) {
+    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+}
+
 // Da un input dentro un .mseries-block (data-block-id) risale alla card
 // dell'atleta per trovare lo stato e il blocco giusti — usato dai listener
 // 'input'/'keydown' delegati, che scrivono il valore digitato direttamente
@@ -7062,6 +7118,7 @@ function masterSeriesStrengthRowMarkup(ex) {
       </div>
       ${descentBlock}
       <div class="mseries-strength-ex-note"${note ? '' : ' hidden'}>${escapeHtml(note)}</div>
+      ${masterSeriesGroupRecapMarkup(ex.groupRepeat)}
       ${masterSeriesDragCopyFooterMarkup(true, ex.groupRepeat)}
     </div>
   `;
@@ -7323,6 +7380,7 @@ function masterSeriesBlockVolumeNoteText(block) {
 function masterSeriesBlockVolumeNoteMarkup(block) {
   const note = masterSeriesBlockVolumeNoteText(block);
   return `
+    ${masterSeriesGroupRecapMarkup(block.groupRepeat)}
     <div class="mseries-block-volume-row">
       <div class="mseries-block-volume-note"${note ? '' : ' hidden'}>${escapeHtml(note)}</div>
       ${masterSeriesDragCopyFooterMarkup(true, block.groupRepeat)}
@@ -7449,6 +7507,26 @@ function masterSeriesRestNote(rest) {
   return `Riposo di ${label}${activeNote}: toglie ${kmLabel} dal volume usato per il passo.`;
 }
 
+// Resoconto del gruppo "×N" (vedi showGroupRepeatPrompt): prima si leggeva
+// solo "×3" sul pulsante, senza sapere quanto recupero c'è tra una
+// ripetizione e l'altra finché non si riapriva il popup — qui lo stesso
+// testo in chiaro, sempre visibile sul blocco.
+function masterSeriesGroupRecapText(groupRepeat) {
+  if (!groupRepeat || !(groupRepeat.count > 1)) {
+    return '';
+  }
+  const rec = seriesParseRecSeconds(groupRepeat.recDigits);
+  const recLabel = rec ? seriesFormatRecMask(groupRepeat.recDigits) : 'da impostare';
+  const activeNote = rec && groupRepeat.recActive ? ' (attivo)' : '';
+  const skipNote = groupRepeat.skipLast ? ' · salta il recupero dopo l\'ultima' : '';
+  return `× ${groupRepeat.count} — recupero tra le ripetizioni ${recLabel}${activeNote}${skipNote}`;
+}
+
+function masterSeriesGroupRecapMarkup(groupRepeat) {
+  const text = masterSeriesGroupRecapText(groupRepeat);
+  return `<div class="mseries-group-recap"${text ? '' : ' hidden'}>${escapeHtml(text)}</div>`;
+}
+
 // Box del blocco di riposo: solo durata + "attivo" (corsa blanda invece di
 // stare fermi, stesso significato del gapBefore) — niente distanze/recupero
 // interno, non è un blocco di ripetute. Stessa unità trascinabile/copiabile
@@ -7475,12 +7553,12 @@ function masterSeriesRestMarkup(rest) {
 // Box del blocco fartlek: tutto testo libero (nessun calcolo, scelta
 // esplicita — vedi la conversazione), solo per ricordare la struttura
 // dell'allenamento nel riepilogo e nello storico.
-function masterSeriesFartlekMarkup(item) {
+function masterSeriesFartlekMarkup(item, canDelete = true) {
   return `
     <div class="mseries-fartlek-block" data-block-id="${item.id}">
       <div class="mseries-fartlek-head">
         <span class="mseries-fartlek-label">Fartlek</span>
-        <button type="button" class="mseries-del-block-btn" data-block-id="${item.id}" aria-label="Elimina blocco fartlek">${MTEST_DEL_ICON}</button>
+        <button type="button" class="mseries-del-block-btn" data-block-id="${item.id}" aria-label="Elimina blocco fartlek"${canDelete ? '' : ' disabled'}>${MTEST_DEL_ICON}</button>
       </div>
       <div class="field-row">
         <div class="field-group">
@@ -7503,12 +7581,12 @@ function masterSeriesFartlekMarkup(item) {
 
 // Box del blocco curve: giri + quale tratto si corre veloce — stesso
 // principio del fartlek, descrittivo.
-function masterSeriesCurveMarkup(item) {
+function masterSeriesCurveMarkup(item, canDelete = true) {
   return `
     <div class="mseries-curve-block" data-block-id="${item.id}">
       <div class="mseries-curve-head">
         <span class="mseries-curve-label">Curve</span>
-        <button type="button" class="mseries-del-block-btn" data-block-id="${item.id}" aria-label="Elimina blocco curve">${MTEST_DEL_ICON}</button>
+        <button type="button" class="mseries-del-block-btn" data-block-id="${item.id}" aria-label="Elimina blocco curve"${canDelete ? '' : ' disabled'}>${MTEST_DEL_ICON}</button>
       </div>
       <div class="field-row">
         <div class="field-group">
@@ -7540,7 +7618,7 @@ function masterSeriesBlockUnitMarkup(block, index, vam, canDelete) {
     return `
       <div class="mseries-block-unit" data-block-id="${block.id}">
         ${index > 0 ? masterSeriesGapMarkup(block) : ''}
-        ${masterSeriesFartlekMarkup(block)}
+        ${masterSeriesFartlekMarkup(block, canDelete)}
       </div>
     `;
   }
@@ -7548,7 +7626,7 @@ function masterSeriesBlockUnitMarkup(block, index, vam, canDelete) {
     return `
       <div class="mseries-block-unit" data-block-id="${block.id}">
         ${index > 0 ? masterSeriesGapMarkup(block) : ''}
-        ${masterSeriesCurveMarkup(block)}
+        ${masterSeriesCurveMarkup(block, canDelete)}
       </div>
     `;
   }
@@ -7860,7 +7938,9 @@ function masterSeriesStrengthExerciseSummaryText(ex) {
     extras.push('ritorno correndo');
   }
   if (ex.groupRepeat && ex.groupRepeat.count > 1) {
-    extras.push(`× ${ex.groupRepeat.count}`);
+    const rec = seriesParseRecSeconds(ex.groupRepeat.recDigits);
+    const recPart = rec ? `, rec ${seriesFormatRecMask(ex.groupRepeat.recDigits)} tra le serie` : '';
+    extras.push(`× ${ex.groupRepeat.count}${recPart}`);
   }
   return `${label}: ${mainPart}${extras.length ? ` — ${extras.join(', ')}` : ''}`;
 }
@@ -7880,32 +7960,77 @@ function masterSeriesRestSummaryText(rest) {
 // specialmente per un giorno di forza.
 function masterTrainingWorkoutSummaryMarkup(training) {
   const lines = [];
-  const strengthItems = training.rawStrength && Array.isArray(training.rawStrength.items) ? training.rawStrength.items : null;
-  if (strengthItems) {
-    strengthItems
-      .filter((item) => item.kind !== 'repeat' && item.kind !== 'rest')
-      .forEach((ex) => lines.push(masterSeriesStrengthExerciseSummaryText(ex)));
-    strengthItems
-      .filter((item) => item.kind === 'rest')
-      .forEach((rest) => lines.push(masterSeriesRestSummaryText(rest)));
+
+  // Recupero PRIMA di questo blocco (gapBefore, "tra le serie") nella
+  // frase — mancava del tutto: si leggeva solo il recupero INTERNO
+  // (masterTrainingRecLabel, "tra le ripetute"). Non per il primo
+  // elemento della sua sequenza, come nel vivo (vedi masterSeriesGapMarkup,
+  // index>0).
+  const gapSuffix = (block, skip) => {
+    if (skip || !block.gapBefore || block.gapBefore.skip) {
+      return '';
+    }
+    const rec = seriesParseRecSeconds(block.gapBefore.recDigits);
+    if (!rec) {
+      return '';
+    }
+    const label = seriesFormatRecMask(block.gapBefore.recDigits);
+    const activeNote = block.gapBefore.recActive ? ' (attivo)' : '';
+    return ` — pausa ${label}${activeNote} prima`;
+  };
+  // Un blocco "×N" (vedi masterSeriesExpandGroupedBlocks) resta UN solo
+  // oggetto raw finché non si espande: una riga per ciascuna ripetizione
+  // del gruppo, col recupero vero tra una e l'altra. Si riparte sempre dal
+  // raw (non da training.blocks, le stime già congelate) perché solo lì
+  // sopravvive il gapBefore — le stime non lo portano con sé.
+  const pushBlockGroupLines = (rawBlock, isFirstInSequence) => {
+    masterSeriesExpandGroupedBlocks([rawBlock]).forEach((block, i) => {
+      const prefix = block.kind === 'repeat' ? 'Corsa ' : '';
+      lines.push(`${prefix}${masterTrainingBlockLabel(block)}, ${masterTrainingRecLabel(block)}${gapSuffix(block, isFirstInSequence && i === 0)}`);
+    });
+  };
+
+  // Giorno di forza: esercizi/blocchi di corsa/riposo nell'ordine vero in
+  // cui sono stati messi (rawStrength.items, riordinabile a mano) — prima
+  // si leggevano separati per tipo (tutti gli esercizi, poi tutti i
+  // blocchi di corsa), un ordine spesso diverso da quello reale.
+  const rawStrengthItems = training.rawStrength && Array.isArray(training.rawStrength.items) ? training.rawStrength.items : null;
+  if (rawStrengthItems) {
+    rawStrengthItems.forEach((item, index) => {
+      if (item.kind === 'repeat') {
+        pushBlockGroupLines(item, index === 0);
+      } else if (item.kind === 'rest') {
+        lines.push(masterSeriesRestSummaryText(item));
+      } else {
+        lines.push(masterSeriesStrengthExerciseSummaryText(item));
+      }
+    });
   }
-  (training.blocks || []).forEach((block) => {
-    const prefix = block.kind === 'repeat' ? 'Corsa ' : '';
-    lines.push(`${prefix}${masterTrainingBlockLabel(block)}, ${masterTrainingRecLabel(block)}`);
-  });
-  // I blocchi di riposo/fartlek/curve non finiscono in training.blocks
-  // (niente stime da congelare, vedi handleMasterTrainingSave): si leggono
-  // da rawBlocks, la configurazione live salvata per poter riaprire
-  // l'allenamento.
-  (training.rawBlocks || [])
-    .filter((block) => block.kind === 'rest')
-    .forEach((rest) => lines.push(masterSeriesRestSummaryText(rest)));
-  (training.rawBlocks || [])
-    .filter((block) => block.kind === 'fartlek')
-    .forEach((item) => lines.push(masterSeriesFartlekSummaryText(item)));
-  (training.rawBlocks || [])
-    .filter((block) => block.kind === 'curve')
-    .forEach((item) => lines.push(masterSeriesCurveSummaryText(item)));
+
+  // Blocchi di ripetute/riposo/fartlek/curve fuori dal giorno di forza,
+  // nello stesso ordine di rawBlocks (anch'esso riordinabile a mano).
+  if (Array.isArray(training.rawBlocks)) {
+    training.rawBlocks.forEach((block, index) => {
+      if (block.kind === 'rest') {
+        lines.push(masterSeriesRestSummaryText(block));
+      } else if (block.kind === 'fartlek') {
+        lines.push(masterSeriesFartlekSummaryText(block));
+      } else if (block.kind === 'curve') {
+        lines.push(masterSeriesCurveSummaryText(block));
+      } else {
+        pushBlockGroupLines(block, index === 0);
+      }
+    });
+  } else if (!rawStrengthItems) {
+    // Allenamento salvato prima che rawBlocks/rawStrength esistessero:
+    // niente ordine da ricostruire (rest/fartlek/curve non esistevano
+    // ancora), restano i soli blocchi di ripetute così come sono.
+    (training.blocks || []).forEach((block) => {
+      const prefix = block.kind === 'repeat' ? 'Corsa ' : '';
+      lines.push(`${prefix}${masterTrainingBlockLabel(block)}, ${masterTrainingRecLabel(block)}`);
+    });
+  }
+
   if (!lines.length) {
     return '';
   }
@@ -8054,8 +8179,15 @@ async function handleMasterTrainingSave(button) {
   const editingId = state.editingTrainingId || null;
   const editingTraining = editingId ? (entry.trainings || []).find((t) => t.id === editingId) : null;
   // Stessa formattazione "compatta" già usata per i Militari (milDefaultTrainingName):
-  // "4x400" invece di "4 × 400 m", niente spazi superflui.
-  const defaultName = editingTraining ? editingTraining.name : milDefaultTrainingName(blocksForEstimates);
+  // "4x400" invece di "4 × 400 m", niente spazi superflui. Fartlek/curve
+  // non hanno blocchi "da stimare" (restano fuori da blocksForEstimates):
+  // senza un nome suggerito a parte il campo si apriva vuoto.
+  const fartlekOrCurveName = state.blocks.length === 1 && state.blocks[0].kind === 'fartlek' ? 'Fartlek'
+    : state.blocks.length === 1 && state.blocks[0].kind === 'curve' ? 'Curve'
+    : '';
+  const defaultName = editingTraining
+    ? editingTraining.name
+    : (blocksForEstimates.length ? milDefaultTrainingName(blocksForEstimates) : fartlekOrCurveName);
   const result = await showTrainingSavePrompt('Nome dell\'allenamento', {
     detail: 'Lo ritroverai nello storico allenamenti.',
     placeholder: 'es. Ripetute soglia',
@@ -8295,7 +8427,10 @@ function masterSeriesBuilderMarkup(entry) {
       ? (entry.trainings || []).find((training) => training.id === state.savedTrainingId) || null
       : null;
     const compareOn = !!(savedTraining && state.compare);
-    const hasBlocks = expandedBlocks.length > 0;
+    // Riposo/fartlek/curve non hanno un volume/ripetute reali: con SOLO
+    // uno di questi (vedi masterSeriesCorsaMode) non ha senso mostrare
+    // "Volume: 0,00 km (0 ripetute)".
+    const hasBlocks = expandedBlocks.some((block) => block.kind !== 'rest' && block.kind !== 'fartlek' && block.kind !== 'curve');
     // I "blocchi di corsa" del giorno di forza sono ripetute vere e proprie
     // (stesso oggetto, vedi masterSeriesDefaultStrengthRepeat): anche loro
     // hanno una previsione di tempo da mostrare qui, non solo il volume già
@@ -8350,7 +8485,7 @@ function masterSeriesBuilderMarkup(entry) {
           `;
           }).join('')}
           ${strengthRestItems.map((item) => masterSeriesResultRestMarkup(item)).join('')}
-          ${hasBlocks ? expandedBlocks.map((block, index) => {
+          ${expandedBlocks.length ? expandedBlocks.map((block, index) => {
             if (block.kind === 'rest') {
               return masterSeriesResultRestMarkup(block);
             }
@@ -8374,21 +8509,25 @@ function masterSeriesBuilderMarkup(entry) {
     `;
   }
 
+  // Fartlek/curve: un solo blocco esclusivo (niente "Aggiungi blocco" da
+  // tenere intorno) — vedi masterSeriesCorsaMode. Il pulsante Elimina
+  // sparisce, si torna a "Ripetute" (o un'altra modalità) dal selettore
+  // sopra, non cancellando il blocco a mano.
+  const corsaMode = masterSeriesCorsaMode(state);
   const blocksMarkup = state.blocks
-    .map((block, index) => masterSeriesBlockUnitMarkup(block, index, vam, index !== 0 || state.strength.enabled))
+    .map((block, index) => masterSeriesBlockUnitMarkup(block, index, vam, corsaMode === 'ripetute' && (index !== 0 || state.strength.enabled)))
     .join('');
 
   return `
     <div class="mtest-proj-group mseries-proj-group">
       <span class="mtest-proj-group-label mtest-proj-group-label-thousand">Ripetute</span>
       ${masterSeriesStrengthMarkup(state.strength, vam)}
+      ${state.strength.enabled ? '' : masterSeriesCorsaModeMarkup(entry.id, corsaMode)}
       <div class="mseries-blocks">${blocksMarkup}</div>
-      ${state.strength.enabled ? '' : `
+      ${state.strength.enabled || corsaMode !== 'ripetute' ? '' : `
         <div class="mseries-add-row">
           <button type="button" class="mseries-add-block-btn" data-id="${entry.id}">${MTEST_PLUS_ICON} Aggiungi blocco</button>
           <button type="button" class="mseries-add-rest-btn" data-id="${entry.id}">${MTEST_PLUS_ICON} Aggiungi riposo</button>
-          <button type="button" class="mseries-add-fartlek-btn" data-id="${entry.id}">${MTEST_PLUS_ICON} Aggiungi fartlek</button>
-          <button type="button" class="mseries-add-curve-btn" data-id="${entry.id}">${MTEST_PLUS_ICON} Aggiungi curve</button>
           ${masterSeriesBlockClipboard ? `<button type="button" class="mseries-block-paste-btn" data-id="${entry.id}">${MTEST_COPY_ICON} Incolla</button>` : ''}
         </div>
       `}
@@ -9888,37 +10027,44 @@ async function handleMasterListClick(event) {
 
   const addBlockBtn = event.target.closest('.mseries-add-block-btn');
   if (addBlockBtn) {
-    const state = masterSeriesGetState(addBlockBtn.dataset.id);
-    state.blocks.push(masterSeriesDefaultBlock());
+    const athleteId = addBlockBtn.dataset.id;
+    const state = masterSeriesGetState(athleteId);
+    const block = masterSeriesDefaultBlock();
+    state.blocks.push(block);
     state.showResults = false;
     renderMaster();
+    scrollNewBlockIntoView(document.querySelector(`.athlete-item[data-id="${athleteId}"]`), block.id);
     return;
   }
 
   const addRestBtn = event.target.closest('.mseries-add-rest-btn');
   if (addRestBtn) {
-    const state = masterSeriesGetState(addRestBtn.dataset.id);
-    state.blocks.push(masterSeriesDefaultRest());
+    const athleteId = addRestBtn.dataset.id;
+    const state = masterSeriesGetState(athleteId);
+    const block = masterSeriesDefaultRest();
+    state.blocks.push(block);
     state.showResults = false;
     renderMaster();
+    scrollNewBlockIntoView(document.querySelector(`.athlete-item[data-id="${athleteId}"]`), block.id);
     return;
   }
 
-  const addFartlekBtn = event.target.closest('.mseries-add-fartlek-btn');
-  if (addFartlekBtn) {
-    const state = masterSeriesGetState(addFartlekBtn.dataset.id);
-    state.blocks.push(masterSeriesDefaultFartlek());
-    state.showResults = false;
-    renderMaster();
-    return;
-  }
-
-  const addCurveBtn = event.target.closest('.mseries-add-curve-btn');
-  if (addCurveBtn) {
-    const state = masterSeriesGetState(addCurveBtn.dataset.id);
-    state.blocks.push(masterSeriesDefaultCurve());
-    state.showResults = false;
-    renderMaster();
+  const modeBtn = event.target.closest('.mseries-mode-btn');
+  if (modeBtn) {
+    const athleteId = modeBtn.dataset.id;
+    const state = masterSeriesGetState(athleteId);
+    const mode = modeBtn.dataset.mode;
+    if (masterSeriesCorsaMode(state) !== mode) {
+      if (mode === 'fartlek') {
+        state.blocks = [masterSeriesDefaultFartlek()];
+      } else if (mode === 'curve') {
+        state.blocks = [masterSeriesDefaultCurve()];
+      } else {
+        state.blocks = [masterSeriesDefaultBlock()];
+      }
+      state.showResults = false;
+      renderMaster();
+    }
     return;
   }
 
@@ -10041,28 +10187,37 @@ async function handleMasterListClick(event) {
 
   const strengthAddBtn = event.target.closest('.mseries-strength-add-btn');
   if (strengthAddBtn) {
-    const state = masterSeriesGetState(strengthAddBtn.closest('.athlete-item').dataset.id);
-    state.strength.items.push(masterSeriesDefaultStrengthExercise());
+    const card = strengthAddBtn.closest('.athlete-item');
+    const state = masterSeriesGetState(card.dataset.id);
+    const item = masterSeriesDefaultStrengthExercise();
+    state.strength.items.push(item);
     state.showResults = false;
     renderMaster();
+    scrollNewBlockIntoView(document.querySelector(`.athlete-item[data-id="${card.dataset.id}"]`), item.id);
     return;
   }
 
   const strengthAddRepeatBtn = event.target.closest('.mseries-strength-add-repeat-btn');
   if (strengthAddRepeatBtn) {
-    const state = masterSeriesGetState(strengthAddRepeatBtn.closest('.athlete-item').dataset.id);
-    state.strength.items.push(masterSeriesDefaultStrengthRepeat());
+    const card = strengthAddRepeatBtn.closest('.athlete-item');
+    const state = masterSeriesGetState(card.dataset.id);
+    const item = masterSeriesDefaultStrengthRepeat();
+    state.strength.items.push(item);
     state.showResults = false;
     renderMaster();
+    scrollNewBlockIntoView(document.querySelector(`.athlete-item[data-id="${card.dataset.id}"]`), item.id);
     return;
   }
 
   const strengthAddRestBtn = event.target.closest('.mseries-strength-add-rest-btn');
   if (strengthAddRestBtn) {
-    const state = masterSeriesGetState(strengthAddRestBtn.closest('.athlete-item').dataset.id);
-    state.strength.items.push(masterSeriesDefaultRest());
+    const card = strengthAddRestBtn.closest('.athlete-item');
+    const state = masterSeriesGetState(card.dataset.id);
+    const item = masterSeriesDefaultRest();
+    state.strength.items.push(item);
     state.showResults = false;
     renderMaster();
+    scrollNewBlockIntoView(document.querySelector(`.athlete-item[data-id="${card.dataset.id}"]`), item.id);
     return;
   }
 
@@ -11253,22 +11408,64 @@ function trainingMonthGroups() {
 // stime come i blocchi di Master.
 function milTrainingWorkoutSummaryMarkup(training, resultBlocks) {
   const lines = [];
+
+  // Stesso recupero "tra le serie" (gapBefore) mancante nel riepilogo
+  // Master — vedi masterTrainingWorkoutSummaryMarkup.
+  const gapSuffix = (block, skip) => {
+    if (skip || !block.gapBefore || block.gapBefore.skip) {
+      return '';
+    }
+    const rec = seriesParseRecSeconds(block.gapBefore.recDigits);
+    if (!rec) {
+      return '';
+    }
+    const label = seriesFormatRecMask(block.gapBefore.recDigits);
+    const activeNote = block.gapBefore.recActive ? ' (attivo)' : '';
+    return ` — pausa ${label}${activeNote} prima`;
+  };
+  // resultBlocks contiene già tutti i blocchi di ripetute espansi (sia i
+  // "blocchi di corsa" del giorno di forza che quelli fuori, vedi
+  // milTrainingSimRowMarkup): una riga per ogni copia espansa di un "×N",
+  // stesso schema id/id-g2/id-g3 di masterSeriesExpandGroupedBlocks.
+  const pushBlockGroupLines = (rawId, isFirstInSequence) => {
+    resultBlocks
+      .filter((b) => b.id === rawId || b.id.startsWith(`${rawId}-g`))
+      .forEach((block, i) => {
+        const prefix = block.kind === 'repeat' ? 'Corsa ' : '';
+        lines.push(`${prefix}${masterTrainingBlockLabel(block)}, ${masterTrainingRecLabel(block)}${gapSuffix(block, isFirstInSequence && i === 0)}`);
+      });
+  };
+
+  // Giorno di forza: stesso ordine vero di training.strength.items
+  // (riordinabile a mano) invece di raggruppare per tipo.
   if (training.strength && training.strength.enabled) {
-    (training.strength.items || [])
-      .filter((item) => item.kind !== 'repeat' && item.kind !== 'rest')
-      .forEach((ex) => lines.push(masterSeriesStrengthExerciseSummaryText(ex)));
-    (training.strength.items || [])
-      .filter((item) => item.kind === 'rest')
-      .forEach((rest) => lines.push(masterSeriesRestSummaryText(rest)));
+    (training.strength.items || []).forEach((item, index) => {
+      if (item.kind === 'repeat') {
+        pushBlockGroupLines(item.id, index === 0);
+      } else if (item.kind === 'rest') {
+        lines.push(masterSeriesRestSummaryText(item));
+      } else {
+        lines.push(masterSeriesStrengthExerciseSummaryText(item));
+      }
+    });
   }
-  resultBlocks.forEach((block) => {
-    const prefix = block.kind === 'repeat' ? 'Corsa ' : '';
-    lines.push(`${prefix}${masterTrainingBlockLabel(block)}, ${masterTrainingRecLabel(block)}`);
-  });
+
+  // Blocchi fuori dal giorno di forza, nello stesso ordine di
+  // training.blocks (raw, riordinabile a mano) invece di "prima tutte le
+  // ripetute, poi i riposi".
   const rawMilBlocks = Array.isArray(training.blocks) ? training.blocks : [];
-  rawMilBlocks.filter((block) => block.kind === 'rest').forEach((rest) => lines.push(masterSeriesRestSummaryText(rest)));
-  rawMilBlocks.filter((block) => block.kind === 'fartlek').forEach((item) => lines.push(masterSeriesFartlekSummaryText(item)));
-  rawMilBlocks.filter((block) => block.kind === 'curve').forEach((item) => lines.push(masterSeriesCurveSummaryText(item)));
+  rawMilBlocks.forEach((block, index) => {
+    if (block.kind === 'rest') {
+      lines.push(masterSeriesRestSummaryText(block));
+    } else if (block.kind === 'fartlek') {
+      lines.push(masterSeriesFartlekSummaryText(block));
+    } else if (block.kind === 'curve') {
+      lines.push(masterSeriesCurveSummaryText(block));
+    } else {
+      pushBlockGroupLines(block.id, index === 0);
+    }
+  });
+
   if (!lines.length) {
     return '';
   }
@@ -11684,20 +11881,27 @@ function milSeriesFindExercise(inputEl) {
 }
 
 function milSeriesEditorMarkup() {
+  const corsaMode = masterSeriesCorsaMode(milSeriesState);
   const blocksMarkup = milSeriesState.blocks
-    .map((block, index) => masterSeriesBlockUnitMarkup(block, index, null, index !== 0 || milSeriesState.strength.enabled))
+    .map((block, index) => masterSeriesBlockUnitMarkup(block, index, null, corsaMode === 'ripetute' && (index !== 0 || milSeriesState.strength.enabled)))
     .join('');
+  const modeMarkup = milSeriesState.strength.enabled ? '' : `
+    <div class="mseries-mode-row">
+      ${MASTER_CORSA_MODES.map(([value, label]) => `
+        <button type="button" class="mseries-mode-btn${corsaMode === value ? ' mseries-mode-btn-active' : ''}" data-mode="${value}" id="mil-series-mode-${value}">${escapeHtml(label)}</button>
+      `).join('')}
+    </div>
+  `;
   return `
     <div class="mil-series-panel">
       <p class="vsp-intro">Configura l'allenamento: vale per tutti gli atleti ancora in corso, ciascuno sul proprio passo.</p>
       ${masterSeriesStrengthMarkup(milSeriesState.strength)}
+      ${modeMarkup}
       <div class="mseries-blocks">${blocksMarkup}</div>
-      ${milSeriesState.strength.enabled ? '' : `
+      ${milSeriesState.strength.enabled || corsaMode !== 'ripetute' ? '' : `
         <div class="mseries-add-row">
           <button type="button" class="mseries-add-block-btn" id="mil-series-add-block">${MTEST_PLUS_ICON} Aggiungi blocco</button>
           <button type="button" class="mseries-add-rest-btn" id="mil-series-add-rest">${MTEST_PLUS_ICON} Aggiungi riposo</button>
-          <button type="button" class="mseries-add-fartlek-btn" id="mil-series-add-fartlek">${MTEST_PLUS_ICON} Aggiungi fartlek</button>
-          <button type="button" class="mseries-add-curve-btn" id="mil-series-add-curve">${MTEST_PLUS_ICON} Aggiungi curve</button>
           ${masterSeriesBlockClipboard ? `<button type="button" class="mseries-block-paste-btn" id="mil-series-block-paste">${MTEST_COPY_ICON} Incolla</button>` : ''}
         </div>
       `}
@@ -11757,7 +11961,7 @@ function milSeriesResultsMarkup() {
   const totalKm = Math.max(0, totalMeters / 1000 - gapDeductionKm - restDeductionKm + strengthKm);
   const rawKm = totalMeters / 1000;
   const totalReps = expandedBlocks.reduce((sum, block) => sum + masterSeriesBlockRepCount(block), 0);
-  const hasBlocks = expandedBlocks.length > 0;
+  const hasBlocks = expandedBlocks.some((block) => block.kind !== 'rest' && block.kind !== 'fartlek' && block.kind !== 'curve');
   // Stesso motivo di masterSeriesBuilderMarkup: i "blocchi di corsa" del
   // giorno di forza sono ripetute vere e proprie, vanno mostrati agli
   // atleti come previsione di tempo anche loro, non solo come volume già
@@ -11904,7 +12108,13 @@ async function handleMilSeriesSave() {
   const repeatItemsForName = milSeriesState.strength.enabled
     ? masterSeriesExpandGroupedBlocks(milSeriesState.strength.items.filter((item) => item.kind === 'repeat'))
     : [];
-  const defaultName = editingTraining ? editingTraining.name : milDefaultTrainingName([...repeatItemsForName, ...expandedMilBlocks.filter((block) => block.kind !== 'rest' && block.kind !== 'fartlek' && block.kind !== 'curve')]);
+  const milBlocksForName = expandedMilBlocks.filter((block) => block.kind !== 'rest' && block.kind !== 'fartlek' && block.kind !== 'curve');
+  const milFartlekOrCurveName = milSeriesState.blocks.length === 1 && milSeriesState.blocks[0].kind === 'fartlek' ? 'Fartlek'
+    : milSeriesState.blocks.length === 1 && milSeriesState.blocks[0].kind === 'curve' ? 'Curve'
+    : '';
+  const defaultName = editingTraining
+    ? editingTraining.name
+    : ([...repeatItemsForName, ...milBlocksForName].length ? milDefaultTrainingName([...repeatItemsForName, ...milBlocksForName]) : milFartlekOrCurveName);
   const result = await showTrainingSavePrompt("Nome dell'allenamento", {
     detail: 'Lo ritroverai in Storico allenamenti, nel mese scelto, con i tempi per atleta.',
     placeholder: 'es. Ripetute 400',
@@ -11953,29 +12163,35 @@ if (milSeriesBody) {
   milSeriesBody.addEventListener('click', async (event) => {
     const addBlockBtn = event.target.closest('#mil-series-add-block');
     if (addBlockBtn) {
-      milSeriesState.blocks.push(masterSeriesDefaultBlock());
+      const block = masterSeriesDefaultBlock();
+      milSeriesState.blocks.push(block);
       renderMilSeries();
+      scrollNewBlockIntoView(milSeriesBody, block.id);
       return;
     }
 
     const addRestBtn = event.target.closest('#mil-series-add-rest');
     if (addRestBtn) {
-      milSeriesState.blocks.push(masterSeriesDefaultRest());
+      const block = masterSeriesDefaultRest();
+      milSeriesState.blocks.push(block);
       renderMilSeries();
+      scrollNewBlockIntoView(milSeriesBody, block.id);
       return;
     }
 
-    const addFartlekBtn = event.target.closest('#mil-series-add-fartlek');
-    if (addFartlekBtn) {
-      milSeriesState.blocks.push(masterSeriesDefaultFartlek());
-      renderMilSeries();
-      return;
-    }
-
-    const addCurveBtn = event.target.closest('#mil-series-add-curve');
-    if (addCurveBtn) {
-      milSeriesState.blocks.push(masterSeriesDefaultCurve());
-      renderMilSeries();
+    const modeBtn = event.target.closest('.mseries-mode-btn');
+    if (modeBtn) {
+      const mode = modeBtn.dataset.mode;
+      if (masterSeriesCorsaMode(milSeriesState) !== mode) {
+        if (mode === 'fartlek') {
+          milSeriesState.blocks = [masterSeriesDefaultFartlek()];
+        } else if (mode === 'curve') {
+          milSeriesState.blocks = [masterSeriesDefaultCurve()];
+        } else {
+          milSeriesState.blocks = [masterSeriesDefaultBlock()];
+        }
+        renderMilSeries();
+      }
       return;
     }
 
@@ -12068,22 +12284,28 @@ if (milSeriesBody) {
 
     const strengthAddBtn = event.target.closest('.mseries-strength-add-btn');
     if (strengthAddBtn) {
-      milSeriesState.strength.items.push(masterSeriesDefaultStrengthExercise());
+      const item = masterSeriesDefaultStrengthExercise();
+      milSeriesState.strength.items.push(item);
       renderMilSeries();
+      scrollNewBlockIntoView(milSeriesBody, item.id);
       return;
     }
 
     const strengthAddRepeatBtn = event.target.closest('.mseries-strength-add-repeat-btn');
     if (strengthAddRepeatBtn) {
-      milSeriesState.strength.items.push(masterSeriesDefaultStrengthRepeat());
+      const item = masterSeriesDefaultStrengthRepeat();
+      milSeriesState.strength.items.push(item);
       renderMilSeries();
+      scrollNewBlockIntoView(milSeriesBody, item.id);
       return;
     }
 
     const strengthAddRestBtn = event.target.closest('.mseries-strength-add-rest-btn');
     if (strengthAddRestBtn) {
-      milSeriesState.strength.items.push(masterSeriesDefaultRest());
+      const item = masterSeriesDefaultRest();
+      milSeriesState.strength.items.push(item);
       renderMilSeries();
+      scrollNewBlockIntoView(milSeriesBody, item.id);
       return;
     }
 
@@ -12568,6 +12790,12 @@ async function checkStaleTests() {
   const stale = [];
 
   getAthletes().forEach((entry) => {
+    // Un concorso già deciso (Superato o Non superato) non fa più parte
+    // di un percorso attivo: rifare il test non ha più senso per quel
+    // militare, va escluso a prescindere da quanto sia vecchio.
+    if (entry.competitionResult) {
+      return;
+    }
     const latest = latestTestMs([entry.times]);
     if (latest !== null && now - latest >= TEST_REMINDER_MS) {
       stale.push(`${entry.name} ${entry.surname}`.trim() || 'Atleta');
