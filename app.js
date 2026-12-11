@@ -1,5 +1,5 @@
-const APP_BUILD = '2026-12-11d';
-console.log('[Lapsi] build', APP_BUILD, '— ×N di gruppo spostato sopra il blocco nelle Ripetute, grafico a barre della serie calcolata');
+const APP_BUILD = '2026-12-11e';
+console.log('[Lapsi] build', APP_BUILD, '— grafico della serie di ripetute anche nei Militari, indipendente dal passo dell\'atleta');
 
 // Autodifesa contro l'HTML in cache: su iPhone, un'icona salvata in Home può
 // restare bloccata su un index.html vecchio mentre questo script (grazie al
@@ -7922,30 +7922,71 @@ function masterSeriesResultRestMarkup(rest) {
   `;
 }
 
-// Sequenza "appiattita" di corsa/recupero di una serie già calcolata (dopo
-// "Calcola serie", T e vam noti): un segmento per ogni singola ripetuta e
-// per ogni pausa, nell'ordine in cui si corrono — non uno per blocco, serve
-// a disegnare il grafico a barre colorate qui sotto come i repeat di Garmin
-// Connect (vedi la conversazione). Fartlek/curve sono descrittivi (nessun
-// tempo calcolato, vedi masterSeriesFartlekSummaryText) e restano fuori.
-function masterSeriesWorkoutChartSegments(expandedBlocks, T, totalKm, vam) {
+// Velocità "di comodo" per le larghezze del grafico qui sotto — NON il passo
+// reale dell'atleta (vedi la conversazione: il grafico è solo un riferimento
+// visivo su quante sono le ripetute e quanto durano loro/i recuperi, non
+// deve dipendere dal test del 1000 o dalla VAM). Serve solo a tradurre una
+// distanza in un "quanto dura" approssimativo, così funziona anche nei
+// Militari dove non c'è un passo unico per tutto il gruppo, e anche prima
+// di aver fatto il test. ~4'00"/km, un ritmo plausibile da ripetuta.
+const MSERIES_CHART_REFERENCE_SPEED = 4.2;
+
+// Stesso identico schema di masterSeriesResolveRecoveryFields (4 modalità),
+// ma senza bisogno della VAM: per il recupero "a metri di corsa" usa la
+// stessa velocità di comodo di cui sopra invece del passo di recupero reale
+// — qui conta solo la proporzione nel grafico, non il tempo esatto.
+function masterSeriesChartRecoverySeconds(fields) {
+  const mode = fields.recMode || 'time';
+  if (mode === 'time') {
+    const rec = seriesParseRecSeconds(fields.recDigits);
+    return rec ? RipeteCalc.effectiveRecovery(rec, fields.recActive) : null;
+  }
+  if (mode === 'meters-walk') {
+    const meters = parseInt(fields.recMeters, 10) || 0;
+    return meters ? MezzofondoCalc.recoverySecondsFromWalkMeters(meters) : null;
+  }
+  if (mode === 'meters-run') {
+    const meters = parseInt(fields.recMeters, 10) || 0;
+    return meters ? RipeteCalc.effectiveRecovery(meters / MSERIES_CHART_REFERENCE_SPEED, true) : null;
+  }
+  if (mode === 'meters-mixed') {
+    const metersWalk = parseInt(fields.recMetersWalk, 10) || 0;
+    const metersRun = parseInt(fields.recMetersRun, 10) || 0;
+    if (!metersWalk && !metersRun) {
+      return null;
+    }
+    const walkEff = MezzofondoCalc.recoverySecondsFromWalkMeters(metersWalk);
+    const runEff = metersRun ? RipeteCalc.effectiveRecovery(metersRun / MSERIES_CHART_REFERENCE_SPEED, true) : 0;
+    return walkEff + runEff;
+  }
+  return null;
+}
+
+// Sequenza "appiattita" di corsa/recupero di una serie di ripetute, un
+// segmento per ogni singola ripetuta e per ogni pausa nell'ordine in cui si
+// corrono — non uno per blocco, serve a disegnare il grafico a barre
+// colorate qui sotto come i repeat di Garmin Connect (vedi la
+// conversazione). Niente T/vam: solo un riferimento visivo, non una stima
+// di tempo precisa — funziona identico per Master/Mezzofondo e Militari.
+// Fartlek/curve sono descrittivi (nessun tempo calcolato, vedi
+// masterSeriesFartlekSummaryText) e restano fuori.
+function masterSeriesWorkoutChartSegments(expandedBlocks) {
   const segments = [];
-  const addRest = (recDigits, recActive, skip) => {
+  const addRest = (fields, skip) => {
     if (skip) {
       return;
     }
-    const rec = seriesParseRecSeconds(recDigits);
-    if (!rec) {
-      return;
+    const seconds = masterSeriesChartRecoverySeconds(fields);
+    if (seconds) {
+      segments.push({ type: 'rest', seconds });
     }
-    segments.push({ type: 'rest', seconds: RipeteCalc.effectiveRecovery(rec, recActive) });
   };
   (expandedBlocks || []).forEach((block, index) => {
     if (index > 0 && block.gapBefore) {
-      addRest(block.gapBefore.recDigits, block.gapBefore.recActive, block.gapBefore.skip);
+      addRest(block.gapBefore, block.gapBefore.skip);
     }
     if (block.kind === 'rest') {
-      addRest(block.recDigits, block.recActive, false);
+      addRest(block, false);
       return;
     }
     if (block.kind === 'fartlek' || block.kind === 'curve') {
@@ -7953,20 +7994,29 @@ function masterSeriesWorkoutChartSegments(expandedBlocks, T, totalKm, vam) {
     }
     const reps = Math.max(1, parseInt(block.reps, 10) || 1);
     const distances = masterSeriesParseDistances(block.dist);
-    const resolved = masterSeriesResolveRecovery(block, vam);
-    if (!distances.length || !resolved) {
+    const recSeconds = masterSeriesChartRecoverySeconds(block);
+    if (!distances.length || !recSeconds) {
       return;
     }
-    const distResolved = distances.length > 1 ? masterSeriesResolveDistRecovery(block, vam) : null;
+    const distRecSeconds = distances.length > 1
+      ? masterSeriesChartRecoverySeconds({
+        recMode: block.distRecMode,
+        recDigits: block.distRecDigits,
+        recActive: block.distRecActive,
+        recMeters: block.distRecMeters,
+        recMetersWalk: block.distRecMetersWalk,
+        recMetersRun: block.distRecMetersRun,
+      })
+      : null;
     for (let pass = 0; pass < reps; pass++) {
       distances.forEach((dist, di) => {
-        segments.push({ type: 'run', seconds: RipeteCalc.repeatSecondsForDist(T, dist, totalKm, resolved.effRec) });
-        if (di < distances.length - 1 && distResolved) {
-          segments.push({ type: 'rest', seconds: distResolved.effRec });
+        segments.push({ type: 'run', seconds: dist / MSERIES_CHART_REFERENCE_SPEED });
+        if (di < distances.length - 1 && distRecSeconds) {
+          segments.push({ type: 'rest', seconds: distRecSeconds });
         }
       });
       if (pass < reps - 1) {
-        segments.push({ type: 'rest', seconds: resolved.effRec });
+        segments.push({ type: 'rest', seconds: recSeconds });
       }
     }
   });
@@ -8863,7 +8913,7 @@ function masterSeriesBuilderMarkup(entry) {
     const { volumeLine: strengthVolumeLine, eccentricLine: strengthEccentricLine } = state.strength.enabled
       ? masterSeriesStrengthSummaryLines(state.strength)
       : { volumeLine: '', eccentricLine: '' };
-    const chartSegments = masterSeriesWorkoutChartSegments([...repeatItems, ...expandedBlocks], T, totalKm, vam);
+    const chartSegments = masterSeriesWorkoutChartSegments([...repeatItems, ...expandedBlocks]);
     return `
       <div class="mtest-proj-group mseries-proj-group">
         <span class="mtest-proj-group-label mtest-proj-group-label-thousand">Ripetute</span>
@@ -12509,6 +12559,7 @@ function milSeriesResultsMarkup() {
       ? `<div class="mil-ath-compact-list">${athletes.map((athlete) => milAthleteCompactRowMarkup(athlete, resultBlocks, totalKm)).join('')}</div>`
       : '<div class="mil-ath-empty">Nessun atleta ancora in corso con un risultato di corsa registrato.</div>')
     : '';
+  const chartSegments = masterSeriesWorkoutChartSegments([...repeatItems, ...expandedBlocks]);
 
   return `
     <div class="mil-series-panel">
@@ -12519,6 +12570,7 @@ function milSeriesResultsMarkup() {
             : strengthVolumeLine}
           <button type="button" class="mseries-reload-btn" id="mil-series-edit-btn" aria-label="Modifica allenamento" title="Modifica allenamento">✎</button>
         </div>
+        ${masterSeriesWorkoutChartMarkup(chartSegments)}
         ${state.strength.enabled ? strengthEccentricLine : ''}
         <div class="mil-ath-list">${athletesMarkup}</div>
         <button type="button" class="mseries-save-btn" id="mil-series-save-btn">${MTEST_CHECK_ICON} ${state.editingTrainingId ? 'Aggiorna allenamento' : 'Salva allenamento'}</button>
