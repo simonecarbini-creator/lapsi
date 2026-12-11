@@ -536,6 +536,14 @@ button, input {
   color: var(--muted);
 }
 
+/* Passo/100m a fianco del tempo, stesso ruolo di .calc-out-tile-extra ma
+   sulla riga invece che sotto — qui lo spazio è orizzontale, non verticale. */
+.mil-time-extra {
+  font-size: 0.68rem;
+  font-style: italic;
+  color: var(--muted);
+}
+
 .mil-ath-del {
   flex-shrink: 0;
   width: 26px;
@@ -831,6 +839,18 @@ button, input {
   font-size: 0.66rem;
   color: var(--muted);
   margin-top: 2px;
+}
+
+/* Passo/100m sotto il tempo stimato (vedi masterSeriesPaceExtraMarkup) —
+   stesso colore/corpo discreto della distanza, ma leggermente più piccolo
+   e in corsivo per distinguerlo a colpo d'occhio come "dato derivato". */
+.calc-out-tile-extra {
+  display: block;
+  font-size: 0.6rem;
+  font-style: italic;
+  color: var(--muted);
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
 }
 
 .calc-status {
@@ -4549,6 +4569,21 @@ button:active {
   font-variant-numeric: tabular-nums;
 }
 
+/* Passo + metri percorsi sotto il km/h calcolato (vedi
+   masterMetersTestExtraLabel) — stesso ruolo di .calc-out-tile-extra. */
+.mtest-calc-result-extra {
+  display: block;
+  font-size: 0.72rem;
+  font-style: italic;
+  color: var(--muted);
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mtest-calc-result-extra[hidden] {
+  display: none;
+}
+
 .mtest-combined,
 .projection-panel > .mtest-notes {
   margin-top: 14px;
@@ -4987,7 +5022,8 @@ button:active {
   letter-spacing: 0.02em;
 }
 
-.mseries-rec-input {
+.mseries-rec-input,
+.mseries-dist-rec-input {
   width: 74px;
   padding: 6px 8px;
   border: 1px solid var(--card-border);
@@ -5005,7 +5041,8 @@ button:active {
   margin-top: 4px;
 }
 
-.mseries-rec-mode-input {
+.mseries-rec-mode-input,
+.mseries-dist-rec-mode-input {
   width: 100%;
   padding: 7px 10px;
   border: 1px solid var(--card-border);
@@ -5032,7 +5069,10 @@ button:active {
 
 .mseries-rec-meters-input,
 .mseries-rec-meters-walk-input,
-.mseries-rec-meters-run-input {
+.mseries-rec-meters-run-input,
+.mseries-dist-rec-meters-input,
+.mseries-dist-rec-meters-walk-input,
+.mseries-dist-rec-meters-run-input {
   width: 64px;
   padding: 6px 8px;
   border: 1px solid var(--card-border);
@@ -5055,7 +5095,8 @@ button:active {
   color: var(--muted);
 }
 
-.mseries-rec-pace-input {
+.mseries-rec-pace-input,
+.mseries-dist-rec-pace-input {
   width: 84px;
   padding: 6px 8px;
   border: 1px solid var(--card-border);

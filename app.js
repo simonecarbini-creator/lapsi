@@ -1,5 +1,5 @@
-const APP_BUILD = '2026-12-04b';
-console.log('[Lapsi] build', APP_BUILD, '— "Giorno di forza" diventa un pulsante di modalità (Ripetute/Forza/Fartlek/Curve) invece di una checkbox separata');
+const APP_BUILD = '2026-12-11a';
+console.log('[Lapsi] build', APP_BUILD, '— recupero "tra le serie" nelle piramidi, passo e tempo ogni 100m nelle stime, passo+metri nei test VAM/soglia');
 
 // Autodifesa contro l'HTML in cache: su iPhone, un'icona salvata in Home può
 // restare bloccata su un index.html vecchio mentre questo script (grazie al
@@ -1861,7 +1861,7 @@ function showTrainingSavePrompt(message, { detail = '', placeholder = '', defaul
 // Popup per "ripeti blocco ×N" (sia un blocco di ripetute/blocco di corsa,
 // sia un esercizio del giorno di forza): quante volte ripetere l'intero
 // blocco così com'è configurato, il recupero tra una ripetizione e l'altra
-// (stesso mm'ss"/attivo del recupero tra le serie già esistente) e se
+// (stesso mm'ss"/attivo del recupero tra i blocchi già esistente) e se
 // saltare quel recupero dopo l'ultima — puramente descrittivo, come
 // l'analogo "Salta l'ultimo recupero" dei blocchi normali, non tocca il
 // calcolo. "existing" (se presente, {count, recDigits, recActive, skipLast})
@@ -6147,20 +6147,51 @@ function masterTestDisplayValue(testKey, test) {
   return MASTER_METERS_TESTS[testKey] ? `${test.value} km/h` : test.value;
 }
 
-// Passo al km della soglia (min/km): dai metri se ci sono (formula esatta,
-// 20 / (metri/1000)), altrimenti dal valore in km/h già arrotondato.
-function masterSogliaPaceMin(test) {
-  const calc = test.meters ? MezzofondoCalc.sogliaFromMeters(test.meters) : null;
-  if (calc) {
-    return calc.paceMin;
+// Passo al km di un test VAM/soglia (min/km): dai metri se ci sono (formula
+// esatta — per la soglia 20 / (metri/1000), per la VAM i metri in 6 min
+// convertiti in km/h, stessa conversione di MASTER_METERS_TESTS.vam.digitsFromMeters),
+// altrimenti dal valore in km/h già arrotondato (test più vecchi, salvati
+// senza metri).
+function masterMetersTestPaceMin(testKey, test) {
+  if (test.meters) {
+    if (testKey === 'soglia') {
+      return MezzofondoCalc.sogliaFromMeters(test.meters).paceMin;
+    }
+    if (testKey === 'vam') {
+      const kmh = test.meters / 100;
+      return kmh ? 60 / kmh : null;
+    }
   }
   const v = MezzofondoCalc.parseVam(test.value);
   return v ? 60 / v : null;
 }
 
-function masterSogliaPaceLabel(test) {
-  const paceMin = masterSogliaPaceMin(test);
+function masterMetersTestPaceLabel(testKey, test) {
+  const paceMin = masterMetersTestPaceMin(testKey, test);
   return paceMin ? `${MezzofondoCalc.formatPace(paceMin)}/km` : '';
+}
+
+// Passo + metri percorsi, insieme: riepilogo richiesto in aggiunta al solo
+// km/h già mostrato per questi due test (vedi masterTestLatestEntryMarkup/
+// masterTestOlderEntryMarkup e il risultato del calcolo in handleMasterVamCalc).
+function masterMetersTestExtraLabel(testKey, test) {
+  if (!MASTER_METERS_TESTS[testKey]) {
+    return '';
+  }
+  const paceLabel = masterMetersTestPaceLabel(testKey, test);
+  const metersLabel = test.meters ? `${test.meters} m` : '';
+  return [paceLabel, metersLabel].filter(Boolean).join(' · ');
+}
+
+// Nomi mantenuti per compatibilità con l'unico punto che già usava il passo
+// di soglia (vedi masterMetersSummaryMarkup/handleMasterCalc più sotto) —
+// stessa identica formula, solo ridotta a un caso di masterMetersTestPaceMin.
+function masterSogliaPaceMin(test) {
+  return masterMetersTestPaceMin('soglia', test);
+}
+
+function masterSogliaPaceLabel(test) {
+  return masterMetersTestPaceLabel('soglia', test);
 }
 
 // Icone dei pulsanti di calcolo/conferma dei due binari — riquadri stretti e
@@ -6213,9 +6244,22 @@ function masterSeriesDefaultBlock() {
     // Passo di recupero scritto a mano (stesse cifre mm'ss" di recDigits,
     // min/km) al posto di quello stimato dalla VAM — vuoto = usa la stima.
     recPaceOverride: '',
+    // Recupero tra una DISTANZA e la successiva in una piramide (es. tra il
+    // 300 e il 400 di "300/400/600"): diverso da recDigits/recActive/recMode
+    // sopra, che è tra una ripetuta e l'altra DELLA STESSA distanza. Stessa
+    // forma (4 modalità) per coerenza, ma qui conta solo per la deduzione di
+    // volume (vedi masterSeriesGapDeductionKm), non per il passo stimato di
+    // ogni tile — vedi masterSeriesBuilderMarkup.
+    distRecMode: 'time',
+    distRecDigits: '',
+    distRecActive: false,
+    distRecMeters: '',
+    distRecMetersWalk: '',
+    distRecMetersRun: '',
+    distRecPaceOverride: '',
     // Recupero PRIMA di questo blocco (ignorato per il primo, index 0):
     // diverso dal recupero interno alle ripetute del blocco, come i "rest
-    // step" tra le serie in Garmin Connect. skip=true = si passa dritti al
+    // step" tra i blocchi in Garmin Connect. skip=true = si passa dritti al
     // blocco successivo senza pausa.
     gapBefore: { skip: false, recDigits: '200', recActive: false },
     // null = blocco singolo (comportamento invariato). Se impostato (pulsante
@@ -6271,7 +6315,7 @@ function masterSeriesDefaultStrengthExercise() {
 // gradoni possono esserci ripetute di corsa vere e proprie — stesso oggetto
 // di un blocco normale (masterSeriesDefaultBlock), così riusa pari pari
 // masterSeriesBlockRowMarkup (distanze, recupero, anche in metri) senza
-// doverlo duplicare. Niente gapBefore: qui non c'è una "pausa tra le serie"
+// doverlo duplicare. Niente gapBefore: qui non c'è una "pausa tra i blocchi"
 // separata, solo il recupero interno a questo blocco.
 function masterSeriesDefaultStrengthRepeat() {
   const block = masterSeriesDefaultBlock();
@@ -6748,7 +6792,7 @@ function masterSeriesUpdateStrengthTotals(inputEl, strength) {
   }
 }
 
-// Aggiorna a mano la nota sotto "recupero tra le serie" mentre si digita
+// Aggiorna a mano la nota sotto "recupero tra i blocchi" mentre si digita
 // (stesso motivo di masterSeriesFindBlock: un renderMaster() qui perderebbe
 // il focus dell'input a ogni cifra).
 function masterSeriesUpdateGapNote(gapRecInput, gap) {
@@ -6772,12 +6816,28 @@ function masterSeriesUpdateRestNote(restRecInput, rest) {
 // "entry" è l'atleta Master/Mezzofondo (null nel simulatore di gruppo dei
 // militari, dove il passo varia per atleta e la nota resta generica).
 function masterSeriesUpdateRecMetersNote(inputEl, block, entry) {
-  const noteEl = inputEl.closest('.mseries-block').querySelector('.mseries-rec-meters-note');
+  // Scope a .mseries-block-rec-section (non al .mseries-block intero): da
+  // quando esiste anche la sezione "tra le serie" (vedi
+  // masterSeriesUpdateDistRecMetersNote), nello stesso blocco ci sono DUE
+  // ".mseries-rec-meters-note" — querySelector sul blocco intero prenderebbe
+  // sempre la prima, sbagliata quando si digita nella seconda sezione.
+  const noteEl = inputEl.closest('.mseries-block-rec-section').querySelector('.mseries-rec-meters-note');
   if (!noteEl) {
     return;
   }
   const vam = entry ? masterAthleteVam(entry) : null;
   noteEl.textContent = masterSeriesRecMetersNote(block, vam);
+}
+
+// Stesso motivo di masterSeriesUpdateRecMetersNote, per la sezione "recupero
+// tra le serie" (distRec*) invece che "tra le ripetute".
+function masterSeriesUpdateDistRecMetersNote(inputEl, block, entry) {
+  const noteEl = inputEl.closest('.mseries-block-dist-rec-section').querySelector('.mseries-rec-meters-note');
+  if (!noteEl) {
+    return;
+  }
+  const vam = entry ? masterAthleteVam(entry) : null;
+  noteEl.textContent = masterSeriesDistRecMetersNote(block, vam);
 }
 
 // Un valore digitato dopo aver già calcolato rende i risultati mostrati
@@ -6844,13 +6904,16 @@ function masterAthleteVam(entry) {
 // quello stimato dalla VAM dell'atleta. "vam" null (VAM non disponibile, o
 // nel simulatore di gruppo dei militari dove varia per atleta) -> null se
 // non c'è nemmeno l'override.
-function masterSeriesRecoveryPace(block, vam) {
-  const overrideSeconds = seriesParseRecSeconds(block.recPaceOverride);
+function masterSeriesRecoveryPaceFields(fields, vam) {
+  const overrideSeconds = seriesParseRecSeconds(fields.recPaceOverride);
   if (overrideSeconds) {
     return { pace: overrideSeconds / 60, overridden: true };
   }
   const pace = MezzofondoCalc.recoveryPaceMinPerKm(vam);
   return { pace, overridden: false };
+}
+function masterSeriesRecoveryPace(block, vam) {
+  return masterSeriesRecoveryPaceFields(block, vam);
 }
 
 // Risolve il recupero INTERNO di un blocco (tra le ripetute) in un tempo
@@ -6862,25 +6925,25 @@ function masterSeriesRecoveryPace(block, vam) {
 // passo di recupero, poi la stessa conversione attivo/fermo di sempre;
 // camminando -> 0,63"/m, NESSUNA ulteriore conversione (è già un
 // equivalente da fermo); misto -> somma dei due equivalenti.
-function masterSeriesResolveRecovery(block, vam) {
-  const mode = block.recMode || 'time';
+function masterSeriesResolveRecoveryFields(fields, vam) {
+  const mode = fields.recMode || 'time';
   if (mode === 'time') {
-    const rec = seriesParseRecSeconds(block.recDigits);
+    const rec = seriesParseRecSeconds(fields.recDigits);
     if (!rec) {
       return null;
     }
-    return { effRec: RipeteCalc.effectiveRecovery(rec, block.recActive), mode };
+    return { effRec: RipeteCalc.effectiveRecovery(rec, fields.recActive), mode };
   }
-  const { pace, overridden } = masterSeriesRecoveryPace(block, vam);
+  const { pace, overridden } = masterSeriesRecoveryPaceFields(fields, vam);
   if (mode === 'meters-walk') {
-    const meters = parseInt(block.recMeters, 10) || 0;
+    const meters = parseInt(fields.recMeters, 10) || 0;
     if (!meters) {
       return null;
     }
     return { effRec: MezzofondoCalc.recoverySecondsFromWalkMeters(meters), mode, meters };
   }
   if (mode === 'meters-run') {
-    const meters = parseInt(block.recMeters, 10) || 0;
+    const meters = parseInt(fields.recMeters, 10) || 0;
     if (!meters || !pace) {
       return null;
     }
@@ -6888,8 +6951,8 @@ function masterSeriesResolveRecovery(block, vam) {
     return { effRec: RipeteCalc.effectiveRecovery(raw, true), mode, meters, pace, overridden, rawSeconds: raw };
   }
   if (mode === 'meters-mixed') {
-    const metersWalk = parseInt(block.recMetersWalk, 10) || 0;
-    const metersRun = parseInt(block.recMetersRun, 10) || 0;
+    const metersWalk = parseInt(fields.recMetersWalk, 10) || 0;
+    const metersRun = parseInt(fields.recMetersRun, 10) || 0;
     if (!metersWalk && !metersRun) {
       return null;
     }
@@ -6907,19 +6970,36 @@ function masterSeriesResolveRecovery(block, vam) {
   }
   return null;
 }
+function masterSeriesResolveRecovery(block, vam) {
+  return masterSeriesResolveRecoveryFields(block, vam);
+}
+// Stesso calcolo, ma per il recupero tra una distanza e la successiva in
+// una piramide (distRecMode/distRecDigits/... sul blocco) invece che tra le
+// ripetute — vedi masterSeriesDefaultBlock.
+function masterSeriesResolveDistRecovery(block, vam) {
+  return masterSeriesResolveRecoveryFields({
+    recMode: block.distRecMode,
+    recDigits: block.distRecDigits,
+    recActive: block.distRecActive,
+    recMeters: block.distRecMeters,
+    recMetersWalk: block.distRecMetersWalk,
+    recMetersRun: block.distRecMetersRun,
+    recPaceOverride: block.distRecPaceOverride,
+  }, vam);
+}
 
 // Etichetta compatta del recupero per le intestazioni dei risultati e lo
 // storico, qualunque sia la modalità — stesso schema di prima per 'time'
 // ("rec 1′30″ (corsa lenta, equiv. 1′10″ fermo)"), nuove frasi per i metri.
-function masterSeriesRecoveryLabel(block, resolved) {
+function masterSeriesRecoveryLabelFields(fields, resolved) {
   if (!resolved) {
     return 'rec da impostare';
   }
   if (resolved.mode === 'time') {
-    const activeSuffix = block.recActive
+    const activeSuffix = fields.recActive
       ? ` (corsa lenta, equiv. ${RipeteCalc.formatLabel(Math.round(resolved.effRec))} fermo)`
       : '';
-    return `rec ${seriesFormatRecMask(block.recDigits)}${activeSuffix}`;
+    return `rec ${seriesFormatRecMask(fields.recDigits)}${activeSuffix}`;
   }
   const effLabel = RipeteCalc.formatLabel(Math.round(resolved.effRec));
   if (resolved.mode === 'meters-walk') {
@@ -6929,6 +7009,12 @@ function masterSeriesRecoveryLabel(block, resolved) {
     return `rec ${resolved.meters} m di corsa lenta (equiv. ${effLabel} fermo)`;
   }
   return `rec ${resolved.metersWalk || 0}+${resolved.metersRun || 0} m misto (equiv. ${effLabel} fermo)`;
+}
+function masterSeriesRecoveryLabel(block, resolved) {
+  return masterSeriesRecoveryLabelFields(block, resolved);
+}
+function masterSeriesDistRecoveryLabel(block, resolved) {
+  return masterSeriesRecoveryLabelFields({ recActive: block.distRecActive, recDigits: block.distRecDigits }, resolved);
 }
 
 // "400" -> [400]; "200/300/400/600/400/300" -> [200,300,400,600,400,300].
@@ -7286,6 +7372,62 @@ function masterSeriesRecMetersNote(block, vam) {
   return `passo ${paceLabel}${resolved.overridden ? ' (scritto a mano)' : ' (stimato)'} · ${rawLabel} di corsa, equivalente a ${effLabel} fermo`;
 }
 
+// Stessa nota di masterSeriesRecMetersNote, per il recupero tra le distanze
+// della piramide (distRec*) invece che tra le ripetute.
+function masterSeriesDistRecMetersNote(block, vam) {
+  const resolved = masterSeriesResolveDistRecovery(block, vam);
+  if (!vam && block.distRecMode !== 'meters-walk') {
+    return 'il tempo di recupero varia per atleta: si vede nei risultati, per ciascuno';
+  }
+  if (!resolved) {
+    return 'inserisci i metri per vedere il tempo di recupero stimato';
+  }
+  const effLabel = RipeteCalc.formatLabel(Math.round(resolved.effRec));
+  if (resolved.mode === 'meters-walk') {
+    return `tempo di recupero stimato: ${effLabel}`;
+  }
+  const paceLabel = resolved.pace ? `${MezzofondoCalc.formatPace(resolved.pace)}/km` : '--';
+  const rawLabel = RipeteCalc.formatLabel(Math.round(resolved.rawSeconds || 0));
+  return `passo ${paceLabel}${resolved.overridden ? ' (scritto a mano)' : ' (stimato)'} · ${rawLabel} di corsa, equivalente a ${effLabel} fermo`;
+}
+
+// Stessa markup di masterSeriesRecMetersRowMarkup, per il recupero tra le
+// distanze della piramide — classi CSS proprie (mseries-dist-rec-*), così i
+// listener delegati possono distinguerle da quelle del recupero tra le
+// ripetute e scrivere sui campi distRec* invece di rec*.
+function masterSeriesDistRecMetersRowMarkup(block, vam) {
+  const mode = block.distRecMode;
+  if (mode !== 'meters-run' && mode !== 'meters-walk' && mode !== 'meters-mixed') {
+    return '';
+  }
+  const note = masterSeriesDistRecMetersNote(block, vam);
+  const metersFields = mode === 'meters-mixed'
+    ? `
+      <div class="mseries-rec-meters-field">
+        <input type="text" inputmode="numeric" autocomplete="off" class="mseries-dist-rec-meters-walk-input" data-block-id="${block.id}" value="${escapeHtml(block.distRecMetersWalk)}" placeholder="0" aria-label="Metri camminati tra le distanze" /><span>m camminati</span>
+      </div>
+      <div class="mseries-rec-meters-field">
+        <input type="text" inputmode="numeric" autocomplete="off" class="mseries-dist-rec-meters-run-input" data-block-id="${block.id}" value="${escapeHtml(block.distRecMetersRun)}" placeholder="0" aria-label="Metri di corsa lenta tra le distanze" /><span>m di corsa</span>
+      </div>
+    `
+    : `
+      <div class="mseries-rec-meters-field">
+        <input type="text" inputmode="numeric" autocomplete="off" class="mseries-dist-rec-meters-input" data-block-id="${block.id}" value="${escapeHtml(block.distRecMeters)}" placeholder="0" aria-label="Metri di recupero tra le distanze" /><span>m${mode === 'meters-walk' ? ' camminati' : ' di corsa lenta'}</span>
+      </div>
+    `;
+  const paceRow = mode === 'meters-walk' ? '' : `
+    <div class="mseries-rec-pace-row">
+      <span class="mseries-rec-pace-label">passo di recupero</span>
+      <input type="text" inputmode="numeric" autocomplete="off" class="mseries-dist-rec-pace-input" data-block-id="${block.id}" data-digits="${block.distRecPaceOverride}" value="${escapeHtml(seriesFormatRecMask(block.distRecPaceOverride))}" placeholder="stimato" aria-label="Passo di recupero scritto a mano" />
+    </div>
+  `;
+  return `
+    <div class="mseries-rec-meters-row">${metersFields}</div>
+    ${paceRow}
+    <div class="mseries-rec-meters-note">${escapeHtml(note)}</div>
+  `;
+}
+
 // Righe aggiuntive quando il recupero è in metri (non 'time'): i campi dei
 // metri (uno o due, a seconda della modalità), il passo di recupero
 // (editabile, vuoto = stima automatica) e la nota col tempo calcolato.
@@ -7329,12 +7471,18 @@ function masterSeriesRecMetersRowMarkup(block, vam) {
 // chiamata su state.blocks, che passano state.strength.enabled).
 function masterSeriesBlockRowMarkup(block, index, vam = null, canDelete = index !== 0) {
   const mode = block.recMode || 'time';
+  const distMode = block.distRecMode || 'time';
   // Con una sola ripetuta (es. "1x200/300/400") non c'è nessun "tra una
-  // ripetuta e l'altra" a cui applicare un recupero: l'intera sezione si
-  // nasconde, senza perdere il valore già scritto (torna visibile se le
-  // ripetute tornano a essere più di una) — vedi il listener su
-  // .mseries-reps-input per l'aggiornamento dal vivo.
+  // ripetuta e l'altra" a cui applicare un recupero: la sezione "tra le
+  // ripetute" si nasconde, senza perdere il valore già scritto (torna
+  // visibile se le ripetute tornano a essere più di una) — vedi il listener
+  // su .mseries-reps-input per l'aggiornamento dal vivo.
   const singleRep = parseInt(block.reps, 10) === 1;
+  // "Tra le serie" invece dipende dalle distanze: con una sola distanza
+  // (es. "400") non c'è nessuna transizione a cui applicare un recupero, ma
+  // con una piramide ("300/400/600") serve anche se le ripetute sono 1 —
+  // vedi il listener su .mseries-dist-input per l'aggiornamento dal vivo.
+  const singleDist = masterSeriesParseDistances(block.dist).length <= 1;
   return `
     <div class="mseries-block" data-block-id="${block.id}">
       <div class="mseries-block-row">
@@ -7347,9 +7495,9 @@ function masterSeriesBlockRowMarkup(block, index, vam = null, canDelete = index 
         <button type="button" class="mseries-del-block-btn" data-block-id="${block.id}" aria-label="Rimuovi blocco"${canDelete ? '' : ' disabled'}>${MTEST_DEL_ICON}</button>
       </div>
       <div class="mseries-block-rec-section"${singleRep ? ' hidden' : ''}>
-        <span class="mseries-rec-section-label">recupero</span>
+        <span class="mseries-rec-section-label">Recupero tra le ripetute</span>
         <div class="mseries-rec-mode-row">
-          <select class="mseries-rec-mode-input" data-block-id="${block.id}" aria-label="Tipo di recupero">
+          <select class="mseries-rec-mode-input" data-block-id="${block.id}" aria-label="Tipo di recupero tra le ripetute">
             <option value="time"${mode === 'time' ? ' selected' : ''}>Tempo</option>
             <option value="meters-run"${mode === 'meters-run' ? ' selected' : ''}>Metri, di corsa lenta</option>
             <option value="meters-walk"${mode === 'meters-walk' ? ' selected' : ''}>Metri, camminando</option>
@@ -7358,10 +7506,27 @@ function masterSeriesBlockRowMarkup(block, index, vam = null, canDelete = index 
         </div>
         ${mode === 'time' ? `
         <div class="mseries-block-rec-row">
-          <input type="text" inputmode="numeric" autocomplete="off" class="mseries-rec-input" data-block-id="${block.id}" data-digits="${block.recDigits}" value="${escapeHtml(seriesFormatRecMask(block.recDigits))}" placeholder="1′30″" aria-label="Recupero" />
+          <input type="text" inputmode="numeric" autocomplete="off" class="mseries-rec-input" data-block-id="${block.id}" data-digits="${block.recDigits}" value="${escapeHtml(seriesFormatRecMask(block.recDigits))}" placeholder="1′30″" aria-label="Recupero tra le ripetute" />
           ${masterSeriesCheckboxMarkup('mseries-rec-active-input', block.id, block.recActive, 'attivo')}
         </div>
         ` : masterSeriesRecMetersRowMarkup(block, vam)}
+      </div>
+      <div class="mseries-block-dist-rec-section"${singleDist ? ' hidden' : ''}>
+        <span class="mseries-rec-section-label">Recupero tra le serie</span>
+        <div class="mseries-rec-mode-row">
+          <select class="mseries-dist-rec-mode-input" data-block-id="${block.id}" aria-label="Tipo di recupero tra le serie">
+            <option value="time"${distMode === 'time' ? ' selected' : ''}>Tempo</option>
+            <option value="meters-run"${distMode === 'meters-run' ? ' selected' : ''}>Metri, di corsa lenta</option>
+            <option value="meters-walk"${distMode === 'meters-walk' ? ' selected' : ''}>Metri, camminando</option>
+            <option value="meters-mixed"${distMode === 'meters-mixed' ? ' selected' : ''}>Metri, misto (camminata + corsa)</option>
+          </select>
+        </div>
+        ${distMode === 'time' ? `
+        <div class="mseries-block-rec-row">
+          <input type="text" inputmode="numeric" autocomplete="off" class="mseries-dist-rec-input" data-block-id="${block.id}" data-digits="${block.distRecDigits}" value="${escapeHtml(seriesFormatRecMask(block.distRecDigits))}" placeholder="1′30″" aria-label="Recupero tra le serie" />
+          ${masterSeriesCheckboxMarkup('mseries-dist-rec-active-input', block.id, block.distRecActive, 'attivo')}
+        </div>
+        ` : masterSeriesDistRecMetersRowMarkup(block, vam)}
       </div>
       ${masterSeriesBlockVolumeNoteMarkup(block)}
     </div>
@@ -7401,19 +7566,30 @@ function masterSeriesUpdateBlockVolumeNote(inputEl, block) {
   noteEl.hidden = !note;
 }
 
-// Nasconde/mostra la sezione "recupero" di un blocco mentre si digita il
-// numero di ripetute — vedi masterSeriesBlockRowMarkup per il perché (con
-// una sola ripetuta il recupero non ha niente a cui applicarsi in UI; il
-// valore già scritto resta comunque salvato, pronto a ricomparire).
+// Nasconde/mostra le due sezioni di recupero di un blocco mentre si digita il
+// numero di ripetute o le distanze — vedi masterSeriesBlockRowMarkup per il
+// perché (con una sola ripetuta il recupero "tra le ripetute" non ha niente a
+// cui applicarsi, con una sola distanza quello "tra le serie" idem; i valori
+// già scritti restano comunque salvati, pronti a ricomparire). Aggiorna
+// entrambe le sezioni insieme, qualunque sia l'input che ha scatenato la
+// chiamata: più semplice che distinguere quale sezione serve davvero, e non
+// costa nulla farlo comunque.
 function masterSeriesUpdateRecSectionVisibility(inputEl, block) {
-  const recSection = inputEl.closest('.mseries-block').querySelector('.mseries-block-rec-section');
-  if (!recSection) {
+  const blockEl = inputEl.closest('.mseries-block');
+  if (!blockEl) {
     return;
   }
-  recSection.hidden = parseInt(block.reps, 10) === 1;
+  const recSection = blockEl.querySelector('.mseries-block-rec-section');
+  if (recSection) {
+    recSection.hidden = parseInt(block.reps, 10) === 1;
+  }
+  const distRecSection = blockEl.querySelector('.mseries-block-dist-rec-section');
+  if (distRecSection) {
+    distRecSection.hidden = masterSeriesParseDistances(block.dist).length <= 1;
+  }
 }
 
-// Soglie del recupero tra le serie che riducono il volume usato nel calcolo
+// Soglie del recupero tra i blocchi che riducono il volume usato nel calcolo
 // del passo (vedi masterSeriesBuilderMarkup): sotto i 4' la pausa è normale
 // e non tocca il volume; da 4' a meno di 8' vale una pausa "lunga" (-1 km);
 // da 8' in su una pausa "molto lunga" (-2 km) — non cumulativo, il valore più
@@ -7449,7 +7625,7 @@ function masterSeriesRestDeductionKm(blocks, strengthItems) {
   return fromBlocks + fromStrength;
 }
 
-// Frase sotto l'input "recupero tra le serie" che spiega quale delle tre
+// Frase sotto l'input "recupero tra i blocchi" che spiega quale delle tre
 // soglie sopra si applica, così non serve ricordarle a memoria. Se il
 // recupero è attivo mostra anche l'equivalente passivo usato per la soglia.
 function masterSeriesGapNote(gap) {
@@ -7460,15 +7636,15 @@ function masterSeriesGapNote(gap) {
   const activeNote = gap.recActive
     ? ` (corsa lenta, equivalente a ${RipeteCalc.formatLabel(Math.round(RipeteCalc.effectiveRecovery(rec, true)))} fermo)`
     : '';
-  if (deduction === 0) return `rec ${label} tra le serie${activeNote}: conta per intero nel volume totale.`;
+  if (deduction === 0) return `rec ${label} tra i blocchi${activeNote}: conta per intero nel volume totale.`;
   const kmLabel = `${String(deduction).replace('.', ',')} km`;
-  return `rec ${label} tra le serie${activeNote}: abbastanza per far togliere ${kmLabel} dal volume totale.`;
+  return `rec ${label} tra i blocchi${activeNote}: abbastanza per far togliere ${kmLabel} dal volume totale.`;
 }
 
 // Separatore tra un blocco e il successivo: checkbox "salta l'ultimo
 // recupero" (puramente descrittiva, per ricordare che non c'è pausa dopo
 // l'ultima ripetuta del blocco precedente — non tocca il calcolo) + input
-// del recupero tra le serie, sempre visibile (il recupero tra le serie ha
+// del recupero tra i blocchi, sempre visibile (il recupero tra i blocchi ha
 // un ruolo indipendente dal recupero interno del blocco, anche quando
 // l'ultimo recupero è saltato) con la nota della soglia applicata. Stesso
 // modello dei "rest step" di Garmin Connect tra un passo e l'altro.
@@ -7480,8 +7656,8 @@ function masterSeriesGapMarkup(block) {
     <div class="mseries-gap" data-block-id="${block.id}">
       ${masterSeriesCheckboxMarkup('mseries-gap-skip-input', block.id, gap.skip, "Salta l'ultimo recupero")}
       <div class="mseries-gap-rec-row">
-        <span class="mseries-gap-rec-label">recupero tra le serie</span>
-        <input type="text" inputmode="numeric" autocomplete="off" class="mseries-gap-rec-input" data-block-id="${block.id}" data-digits="${gap.recDigits}" value="${escapeHtml(seriesFormatRecMask(gap.recDigits))}" placeholder="3′00″" aria-label="Recupero tra le serie" />
+        <span class="mseries-gap-rec-label">recupero tra i blocchi</span>
+        <input type="text" inputmode="numeric" autocomplete="off" class="mseries-gap-rec-input" data-block-id="${block.id}" data-digits="${gap.recDigits}" value="${escapeHtml(seriesFormatRecMask(gap.recDigits))}" placeholder="3′00″" aria-label="Recupero tra i blocchi" />
         ${masterSeriesCheckboxMarkup('mseries-gap-rec-active-input', block.id, gap.recActive, 'attivo')}
       </div>
       <div class="mseries-gap-note"${note ? '' : ' hidden'}>${escapeHtml(note)}</div>
@@ -7490,7 +7666,7 @@ function masterSeriesGapMarkup(block) {
 }
 
 // Stesso testo di masterSeriesGapNote ma per un blocco di riposo a sé
-// stante (non più "tra le serie" di un blocco che segue, è la pausa
+// stante (non più "tra i blocchi" di un blocco che segue, è la pausa
 // stessa) — riusa masterSeriesGapDeductionKm perché la forma dei dati
 // (recDigits/recActive) è identica a quella di un gapBefore.
 function masterSeriesRestNote(rest) {
@@ -7609,7 +7785,7 @@ function masterSeriesCurveMarkup(item, canDelete = true) {
   `;
 }
 
-// Un blocco di ripetute insieme al suo "recupero tra le serie" (se mostrato,
+// Un blocco di ripetute insieme al suo "recupero tra i blocchi" (se mostrato,
 // solo dal secondo blocco in poi): un'unica unità trascinabile, così
 // riordinando i blocchi il recupero segue quello a cui appartiene, invece
 // di restare un elemento separato nell'elenco — vedi STRENGTH_DRAG_UNIT_SELECTOR.
@@ -7649,7 +7825,7 @@ function masterSeriesResultGapMarkup(block) {
   const gap = block.gapBefore;
   const rec = seriesParseRecSeconds(gap.recDigits);
   if (!rec) {
-    return `<div class="mseries-result-gap">recupero tra le serie da impostare</div>`;
+    return `<div class="mseries-result-gap">recupero tra i blocchi da impostare</div>`;
   }
   const label = seriesFormatRecMask(gap.recDigits);
   const deduction = masterSeriesGapDeductionKm(gap);
@@ -7658,7 +7834,7 @@ function masterSeriesResultGapMarkup(block) {
     : '';
   const impact = deduction > 0 ? `−${String(deduction).replace('.', ',')} km` : 'volume pieno';
   const skipNote = gap.skip ? "ultimo recupero saltato · " : '';
-  return `<div class="mseries-result-gap">${escapeHtml(`${skipNote}rec ${label}${activeNote} tra le serie · ${impact}`)}</div>`;
+  return `<div class="mseries-result-gap">${escapeHtml(`${skipNote}rec ${label}${activeNote} tra i blocchi · ${impact}`)}</div>`;
 }
 
 // Riepilogo di sola lettura di un blocco di riposo nei risultati calcolati
@@ -7706,6 +7882,27 @@ function masterSeriesResultCurveMarkup(item) {
   `;
 }
 
+// Passo al km e tempo ogni 100 m per una distanza/tempo stimato — a fianco
+// del tempo target nelle tile dei risultati (richiesta: oltre al tempo,
+// anche "il passo e il tempo ogni 100mt"), per leggere subito il ritmo senza
+// fare il conto a mente.
+function masterSeriesPaceLabel(dist, seconds) {
+  const paceMinPerKm = (seconds / dist) * (1000 / 60);
+  return `${MezzofondoCalc.formatPace(paceMinPerKm)}/km`;
+}
+
+function masterSeriesPer100Label(dist, seconds) {
+  const per100Seconds = (seconds / dist) * 100;
+  return `${RipeteCalc.formatSeconds(per100Seconds)}/100m`;
+}
+
+// Riga compatta passo+100m da affiancare al tempo in una tile — stesso
+// contenuto in tutti i punti che mostrano un tempo stimato per una distanza
+// (simulatore Master/Mezzofondo/Militari, storico, Ripetute brevi).
+function masterSeriesPaceExtraMarkup(dist, seconds) {
+  return `<small class="calc-out-tile-extra">${escapeHtml(masterSeriesPaceLabel(dist, seconds))} · ${escapeHtml(masterSeriesPer100Label(dist, seconds))}</small>`;
+}
+
 function masterSeriesResultBlockMarkup(block, T, totalKm, compare = null, vam = null) {
   const reps = Math.max(1, parseInt(block.reps, 10) || 1);
   const distances = masterSeriesParseDistances(block.dist);
@@ -7717,7 +7914,7 @@ function masterSeriesResultBlockMarkup(block, T, totalKm, compare = null, vam = 
   const tiles = distances
     .map((dist, di) => {
       const seconds = RipeteCalc.repeatSecondsForDist(T, dist, totalKm, effRec);
-      const tile = `<div class="calc-out-tile calc-out-tile-thousand"><b>${escapeHtml(RipeteCalc.formatSeconds(seconds))}</b><span>${dist} m</span></div>`;
+      const tile = `<div class="calc-out-tile calc-out-tile-thousand"><b>${escapeHtml(RipeteCalc.formatSeconds(seconds))}</b><span>${dist} m</span>${masterSeriesPaceExtraMarkup(dist, seconds)}</div>`;
       const estimate = compare && compare.savedBlock ? compare.savedBlock.estimates[di] : null;
       if (!estimate) {
         return tile;
@@ -7728,9 +7925,17 @@ function masterSeriesResultBlockMarkup(block, T, totalKm, compare = null, vam = 
     .join('');
   const header = `${reps > 1 ? `${reps} × ` : ''}${distances.join('-')} m`;
   const recLabel = masterSeriesRecoveryLabel(block, resolved);
+  // Solo informativo (vedi masterSeriesDefaultBlock/masterSeriesBlockRowMarkup):
+  // il recupero tra le serie non entra nella stima del tempo né nel volume,
+  // esattamente come quello tra le ripetute — qui si vede solo quello che è
+  // stato scritto, "da impostare" se la piramide ha più di una distanza ma
+  // non è ancora stato compilato.
+  const distRecLabel = distances.length > 1
+    ? `tra le serie: ${masterSeriesDistRecoveryLabel(block, masterSeriesResolveDistRecovery(block, vam))}`
+    : '';
   return `
     <div class="mseries-result-block">
-      <div class="mseries-result-header"><b>${escapeHtml(header)}</b><span>${escapeHtml(recLabel)}</span></div>
+      <div class="mseries-result-header"><b>${escapeHtml(header)}</b><span>${escapeHtml(recLabel)}</span>${distRecLabel ? `<span>${escapeHtml(distRecLabel)}</span>` : ''}</div>
       <div class="calc-output">${tiles}</div>
     </div>
   `;
@@ -7849,6 +8054,16 @@ function normalizeMasterTraining(record) {
       recMetersWalk: String(block.recMetersWalk || ''),
       recMetersRun: String(block.recMetersRun || ''),
       recPaceOverride: String(block.recPaceOverride || ''),
+      // Stesso motivo di recMode e sim., per il recupero tra le serie
+      // (vedi masterTrainingDistRecLabel) — anche questo solo per
+      // l'etichetta, le stime sopra non lo ricalcolano.
+      distRecMode: String(block.distRecMode || 'time'),
+      distRecDigits: String(block.distRecDigits || ''),
+      distRecActive: !!block.distRecActive,
+      distRecMeters: String(block.distRecMeters || ''),
+      distRecMetersWalk: String(block.distRecMetersWalk || ''),
+      distRecMetersRun: String(block.distRecMetersRun || ''),
+      distRecPaceOverride: String(block.distRecPaceOverride || ''),
       estimates,
       done,
     };
@@ -7912,6 +8127,31 @@ function masterTrainingRecLabel(block) {
   return `rec ${block.recMetersWalk || 0}+${block.recMetersRun || 0} m misto`;
 }
 
+// Stessa idea di masterTrainingRecLabel, per il recupero tra le serie
+// (distRec*) — '' se non è stato compilato (è solo informativo, niente
+// "da impostare" in uno storico già congelato) o se la piramide ha solo
+// una distanza (niente "serie" tra cui recuperare).
+function masterTrainingDistRecLabel(block) {
+  if (masterSeriesParseDistances(block.dist).length <= 1) {
+    return '';
+  }
+  const mode = block.distRecMode || 'time';
+  if (mode === 'time') {
+    if (!block.distRecDigits) return '';
+    return `rec tra le serie ${seriesFormatRecMask(block.distRecDigits)}${block.distRecActive ? ' (attivo)' : ''}`;
+  }
+  if (mode === 'meters-walk') {
+    if (!block.distRecMeters) return '';
+    return `rec tra le serie ${block.distRecMeters} m camminando`;
+  }
+  if (mode === 'meters-run') {
+    if (!block.distRecMeters) return '';
+    return `rec tra le serie ${block.distRecMeters} m di corsa lenta`;
+  }
+  if (!block.distRecMetersWalk && !block.distRecMetersRun) return '';
+  return `rec tra le serie ${block.distRecMetersWalk || 0}+${block.distRecMetersRun || 0} m misto`;
+}
+
 // Card di uno storico: chiusa mostra solo data, nome (una riga, troncato) e
 // cestino; aperta i dettagli, con stima sopra e tempo fatto sotto in formato
 // ridotto.
@@ -7942,7 +8182,7 @@ function masterSeriesStrengthExerciseSummaryText(ex) {
   }
   if (ex.groupRepeat && ex.groupRepeat.count > 1) {
     const rec = seriesParseRecSeconds(ex.groupRepeat.recDigits);
-    const recPart = rec ? `, rec ${seriesFormatRecMask(ex.groupRepeat.recDigits)} tra le serie` : '';
+    const recPart = rec ? `, rec ${seriesFormatRecMask(ex.groupRepeat.recDigits)} tra le ripetizioni` : '';
     extras.push(`× ${ex.groupRepeat.count}${recPart}`);
   }
   return `${label}: ${mainPart}${extras.length ? ` — ${extras.join(', ')}` : ''}`;
@@ -7964,7 +8204,7 @@ function masterSeriesRestSummaryText(rest) {
 function masterTrainingWorkoutSummaryMarkup(training) {
   const lines = [];
 
-  // Recupero PRIMA di questo blocco (gapBefore, "tra le serie") nella
+  // Recupero PRIMA di questo blocco (gapBefore, "tra i blocchi") nella
   // frase — mancava del tutto: si leggeva solo il recupero INTERNO
   // (masterTrainingRecLabel, "tra le ripetute"). Non per il primo
   // elemento della sua sequenza, come nel vivo (vedi masterSeriesGapMarkup,
@@ -7989,7 +8229,8 @@ function masterTrainingWorkoutSummaryMarkup(training) {
   const pushBlockGroupLines = (rawBlock, isFirstInSequence) => {
     masterSeriesExpandGroupedBlocks([rawBlock]).forEach((block, i) => {
       const prefix = block.kind === 'repeat' ? 'Corsa ' : '';
-      lines.push(`${prefix}${masterTrainingBlockLabel(block)}, ${masterTrainingRecLabel(block)}${gapSuffix(block, isFirstInSequence && i === 0)}`);
+      const distRecLabel = masterTrainingDistRecLabel(block);
+      lines.push(`${prefix}${masterTrainingBlockLabel(block)}, ${masterTrainingRecLabel(block)}${distRecLabel ? `, ${distRecLabel}` : ''}${gapSuffix(block, isFirstInSequence && i === 0)}`);
     });
   };
 
@@ -8030,7 +8271,8 @@ function masterTrainingWorkoutSummaryMarkup(training) {
     // ancora), restano i soli blocchi di ripetute così come sono.
     (training.blocks || []).forEach((block) => {
       const prefix = block.kind === 'repeat' ? 'Corsa ' : '';
-      lines.push(`${prefix}${masterTrainingBlockLabel(block)}, ${masterTrainingRecLabel(block)}`);
+      const distRecLabel = masterTrainingDistRecLabel(block);
+      lines.push(`${prefix}${masterTrainingBlockLabel(block)}, ${masterTrainingRecLabel(block)}${distRecLabel ? `, ${distRecLabel}` : ''}`);
     });
   }
 
@@ -8070,7 +8312,7 @@ function masterTrainingCardMarkup(training, open) {
     const recLabel = masterTrainingRecLabel(block);
     const cells = block.estimates.map((estimate, di) => `
       <div class="mtrain-cell">
-        <div class="calc-out-tile calc-out-tile-thousand"><b>${escapeHtml(RipeteCalc.formatSeconds(estimate.seconds))}</b><span>${estimate.dist} m</span></div>
+        <div class="calc-out-tile calc-out-tile-thousand"><b>${escapeHtml(RipeteCalc.formatSeconds(estimate.seconds))}</b><span>${estimate.dist} m</span>${masterSeriesPaceExtraMarkup(estimate.dist, estimate.seconds)}</div>
         <div class="mtrain-cell-inputs">${mtrainInputsMarkup(training, block, estimate, di)}</div>
       </div>`).join('');
     const repeatTag = block.kind === 'repeat' ? '<div class="mtrain-block-tag">Blocco di corsa</div>' : '';
@@ -8233,6 +8475,13 @@ async function handleMasterTrainingSave(button) {
       recMetersWalk: block.recMetersWalk || '',
       recMetersRun: block.recMetersRun || '',
       recPaceOverride: block.recPaceOverride || '',
+      distRecMode: block.distRecMode || 'time',
+      distRecDigits: block.distRecDigits || '',
+      distRecActive: !!block.distRecActive,
+      distRecMeters: block.distRecMeters || '',
+      distRecMetersWalk: block.distRecMetersWalk || '',
+      distRecMetersRun: block.distRecMetersRun || '',
+      distRecPaceOverride: block.distRecPaceOverride || '',
       estimates,
       done,
     });
@@ -8408,7 +8657,7 @@ function masterSeriesBuilderMarkup(entry) {
   const expandedBlocks = masterSeriesExpandGroupedBlocks(state.blocks);
   const totalMeters = expandedBlocks.reduce((sum, block) => sum + masterSeriesBlockVolume(block), 0);
   const totalReps = expandedBlocks.reduce((sum, block) => sum + masterSeriesBlockRepCount(block), 0);
-  // Le pause lunghe tra le serie riducono il volume usato nel calcolo del
+  // Le pause lunghe tra i blocchi riducono il volume usato nel calcolo del
   // passo (non quello mostrato come volume "reale" della seduta) — vedi
   // masterSeriesGapDeductionKm. Sottratto solo dal secondo blocco in poi:
   // il primo non ha un "prima" a cui applicare una pausa.
@@ -8568,6 +8817,7 @@ function masterMetersFormMarkup(testKey, prefill, mode) {
   const value = startWithResult && prefill ? prefill.value : '';
   const digits = value.replace(/[^0-9]/g, '').slice(0, 4);
   const meters = startWithResult && prefill && prefill.meters ? prefill.meters : '';
+  const extraLabel = startWithResult && prefill ? masterMetersTestExtraLabel(testKey, prefill) : '';
   const cancelBtn = mode ? `<button type="button" class="mtest-icon-btn mtest-icon-btn-ghost mtest-cancel-btn" data-test="${testKey}" aria-label="Annulla" title="Annulla">${MTEST_CLOSE_ICON}</button>` : '';
   return `
     <div class="mtest-block mtest-empty-block" data-test="${testKey}">
@@ -8580,7 +8830,7 @@ function masterMetersFormMarkup(testKey, prefill, mode) {
         ${cancelBtn}
       </div>
       <div class="mtest-vam-result-row"${startWithResult ? '' : ' hidden'}>
-        <span class="mtest-calc-result"><b class="mtest-calc-result-val">${escapeHtml(value || '—')}</b> km/h</span>
+        <span class="mtest-calc-result"><b class="mtest-calc-result-val">${escapeHtml(value || '—')}</b> km/h<span class="mtest-calc-result-extra"${extraLabel ? '' : ' hidden'}>${escapeHtml(extraLabel)}</span></span>
         <div class="mtest-calc-actions-row">
           <button type="button" class="mtest-icon-btn mtest-icon-btn-primary mtest-save-btn" data-test="${testKey}" aria-label="Salva" title="Salva">${MTEST_CHECK_ICON}</button>
           <button type="button" class="mtest-icon-btn mtest-icon-btn-ghost mtest-calc-reset-btn" data-test="${testKey}" aria-label="Ricalcola" title="Ricalcola">${MTEST_RELOAD_ICON}</button>
@@ -8628,7 +8878,7 @@ function masterTestLatestEntryMarkup(testKey, test) {
           <button type="button" class="mtest-entry-del" data-test="${testKey}" data-id="${escapeHtml(test.id)}" aria-label="Elimina questa prova">${MTEST_DEL_ICON}</button>
         </div>
       </div>
-      <span class="mtest-compact-date">${testKey === 'soglia' && masterSogliaPaceLabel(test) ? `${escapeHtml(masterSogliaPaceLabel(test))} · ` : ''}${escapeHtml(test.date)}</span>
+      <span class="mtest-compact-date">${masterMetersTestExtraLabel(testKey, test) ? `${escapeHtml(masterMetersTestExtraLabel(testKey, test))} · ` : ''}${escapeHtml(test.date)}</span>
     </div>
   `;
 }
@@ -8643,7 +8893,7 @@ function masterTestOlderEntryMarkup(testKey, test) {
         <span class="mtest-older-value">${escapeHtml(displayValue)}</span>
         <button type="button" class="mtest-entry-del" data-test="${testKey}" data-id="${escapeHtml(test.id)}" aria-label="Elimina questa prova">${MTEST_DEL_ICON}</button>
       </div>
-      <span class="mtest-older-date">${testKey === 'soglia' && masterSogliaPaceLabel(test) ? `${escapeHtml(masterSogliaPaceLabel(test))} · ` : ''}${escapeHtml(test.date)}</span>
+      <span class="mtest-older-date">${masterMetersTestExtraLabel(testKey, test) ? `${escapeHtml(masterMetersTestExtraLabel(testKey, test))} · ` : ''}${escapeHtml(test.date)}</span>
     </div>
   `;
 }
@@ -8701,7 +8951,7 @@ function masterTestRepeatFormMarkup(testKey) {
           <button type="button" class="mtest-icon-btn mtest-icon-btn-ghost mtest-cancel-btn" data-test="${testKey}" aria-label="Annulla" title="Annulla">${MTEST_CLOSE_ICON}</button>
         </div>
         <div class="mtest-vam-result-row" hidden>
-          <span class="mtest-calc-result"><b class="mtest-calc-result-val">—</b> km/h</span>
+          <span class="mtest-calc-result"><b class="mtest-calc-result-val">—</b> km/h<span class="mtest-calc-result-extra" hidden></span></span>
           <div class="mtest-calc-actions-row">
             <button type="button" class="mtest-icon-btn mtest-icon-btn-primary mtest-save-btn" data-test="${testKey}" aria-label="Salva" title="Salva">${MTEST_CHECK_ICON}</button>
             <button type="button" class="mtest-icon-btn mtest-icon-btn-ghost mtest-calc-reset-btn" data-test="${testKey}" aria-label="Ricalcola" title="Ricalcola">${MTEST_RELOAD_ICON}</button>
@@ -9536,6 +9786,13 @@ function handleMasterVamCalc(button) {
   vamInput.dataset.meters = String(meters);
   block.querySelector('.mtest-calc-result-val').textContent = vamValue;
 
+  const extraEl = block.querySelector('.mtest-calc-result-extra');
+  if (extraEl) {
+    const extraLabel = masterMetersTestExtraLabel(button.dataset.test, { value: vamValue, meters });
+    extraEl.textContent = extraLabel;
+    extraEl.hidden = !extraLabel;
+  }
+
   const metersLabel = block.querySelector('.mtest-meters-label');
   if (metersLabel) {
     metersLabel.hidden = true;
@@ -9595,7 +9852,7 @@ async function handleMasterTestSave(saveBtn) {
   const newEntry = {
     id: `mt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     value: rawValue,
-    ...(testKey === 'soglia' && Number.isFinite(meters) && meters > 0 ? { meters } : {}),
+    ...(Number.isFinite(meters) && meters > 0 ? { meters } : {}),
     date: shortYearDate(now.date),
     createdAt: now.iso,
   };
@@ -10166,6 +10423,15 @@ async function handleMasterListClick(event) {
     return;
   }
 
+  const distRecActiveInput = event.target.closest('.mseries-dist-rec-active-input');
+  if (distRecActiveInput) {
+    const state = masterSeriesGetState(distRecActiveInput.closest('.athlete-item').dataset.id);
+    masterSeriesFindBlock(distRecActiveInput).distRecActive = distRecActiveInput.checked;
+    state.showResults = false;
+    renderMaster();
+    return;
+  }
+
   const gapRecActiveInput = event.target.closest('.mseries-gap-rec-active-input');
   if (gapRecActiveInput) {
     const state = masterSeriesGetState(gapRecActiveInput.closest('.athlete-item').dataset.id);
@@ -10553,7 +10819,7 @@ function masterWire(key) {
   // compilato senza doverlo prima svuotare a mano). 'focusin' invece di
   // 'focus' perché quest'ultimo non risale (bubble) fino a masterListEl.
   masterOn(key, masterListEl, 'focusin', (event) => {
-    const input = event.target.closest('.mseries-reps-input, .mseries-dist-input, .mseries-rec-input, .mseries-gap-rec-input, .mseries-rest-rec-input, .mseries-rec-meters-input, .mseries-rec-meters-walk-input, .mseries-rec-meters-run-input, .mseries-rec-pace-input, .mseries-strength-meters-input, .mseries-strength-numserie-input, .mseries-strength-descent-pace-input, .mseries-strength-reps-input, .mseries-strength-descent-reps-input, .mseries-fartlek-hard-input, .mseries-fartlek-easy-input, .mseries-fartlek-reps-input, .mseries-curve-laps-input');
+    const input = event.target.closest('.mseries-reps-input, .mseries-dist-input, .mseries-rec-input, .mseries-gap-rec-input, .mseries-rest-rec-input, .mseries-rec-meters-input, .mseries-rec-meters-walk-input, .mseries-rec-meters-run-input, .mseries-rec-pace-input, .mseries-dist-rec-input, .mseries-dist-rec-meters-input, .mseries-dist-rec-meters-walk-input, .mseries-dist-rec-meters-run-input, .mseries-dist-rec-pace-input, .mseries-strength-meters-input, .mseries-strength-numserie-input, .mseries-strength-descent-pace-input, .mseries-strength-reps-input, .mseries-strength-descent-reps-input, .mseries-fartlek-hard-input, .mseries-fartlek-easy-input, .mseries-fartlek-reps-input, .mseries-curve-laps-input');
     if (input) {
       input.select();
     }
@@ -10608,6 +10874,20 @@ function masterWire(key) {
       masterSeriesInvalidate(recInput);
       return;
     }
+    const distRecInput = event.target.closest('.mseries-dist-rec-input');
+    if (distRecInput) {
+      if (event.key !== 'Backspace' && event.key !== 'Delete') {
+        return;
+      }
+      event.preventDefault();
+      distRecInput.dataset.digits = (distRecInput.dataset.digits || '').slice(0, -1);
+      distRecInput.value = seriesFormatRecMask(distRecInput.dataset.digits);
+      const end = distRecInput.value.length;
+      distRecInput.setSelectionRange(end, end);
+      masterSeriesFindBlock(distRecInput).distRecDigits = distRecInput.dataset.digits;
+      masterSeriesInvalidate(distRecInput);
+      return;
+    }
     const recPaceInput = event.target.closest('.mseries-rec-pace-input');
     if (recPaceInput) {
       if (event.key !== 'Backspace' && event.key !== 'Delete') {
@@ -10623,6 +10903,23 @@ function masterWire(key) {
       const entry = getMaster().find((e) => e.id === recPaceInput.closest('.athlete-item').dataset.id);
       masterSeriesUpdateRecMetersNote(recPaceInput, block, entry);
       masterSeriesInvalidate(recPaceInput);
+      return;
+    }
+    const distRecPaceInput = event.target.closest('.mseries-dist-rec-pace-input');
+    if (distRecPaceInput) {
+      if (event.key !== 'Backspace' && event.key !== 'Delete') {
+        return;
+      }
+      event.preventDefault();
+      distRecPaceInput.dataset.digits = (distRecPaceInput.dataset.digits || '').slice(0, -1);
+      distRecPaceInput.value = seriesFormatRecMask(distRecPaceInput.dataset.digits);
+      const end = distRecPaceInput.value.length;
+      distRecPaceInput.setSelectionRange(end, end);
+      const distBlock = masterSeriesFindBlock(distRecPaceInput);
+      distBlock.distRecPaceOverride = distRecPaceInput.dataset.digits;
+      const distEntry = getMaster().find((e) => e.id === distRecPaceInput.closest('.athlete-item').dataset.id);
+      masterSeriesUpdateDistRecMetersNote(distRecPaceInput, distBlock, distEntry);
+      masterSeriesInvalidate(distRecPaceInput);
       return;
     }
     const strengthDescentPaceInput = event.target.closest('.mseries-strength-descent-pace-input');
@@ -10716,6 +11013,14 @@ function masterWire(key) {
       renderMaster();
       return;
     }
+    const distRecModeInput = event.target.closest('.mseries-dist-rec-mode-input');
+    if (distRecModeInput) {
+      const state = masterSeriesGetState(distRecModeInput.closest('.athlete-item').dataset.id);
+      masterSeriesFindBlock(distRecModeInput).distRecMode = distRecModeInput.value;
+      state.showResults = false;
+      renderMaster();
+      return;
+    }
     const strengthTypeInput = event.target.closest('.mseries-strength-type-input');
     if (strengthTypeInput) {
       const state = masterSeriesGetState(strengthTypeInput.closest('.athlete-item').dataset.id);
@@ -10784,6 +11089,7 @@ function masterWire(key) {
       const distBlock = masterSeriesFindBlock(distInput);
       distBlock.dist = distInput.value;
       masterSeriesUpdateBlockVolumeNote(distInput, distBlock);
+      masterSeriesUpdateRecSectionVisibility(distInput, distBlock);
       const distState = masterSeriesGetState(distInput.closest('.athlete-item').dataset.id);
       masterSeriesUpdateStrengthCorsaTotal(distInput, distState.strength);
       masterSeriesInvalidate(distInput);
@@ -10848,6 +11154,16 @@ function masterWire(key) {
       masterSeriesInvalidate(recInput);
       return;
     }
+    const distRecInput = event.target.closest('.mseries-dist-rec-input');
+    if (distRecInput) {
+      distRecInput.dataset.digits = distRecInput.value.replace(/[^0-9]/g, '').slice(0, 4);
+      distRecInput.value = seriesFormatRecMask(distRecInput.dataset.digits);
+      const end = distRecInput.value.length;
+      distRecInput.setSelectionRange(end, end);
+      masterSeriesFindBlock(distRecInput).distRecDigits = distRecInput.dataset.digits;
+      masterSeriesInvalidate(distRecInput);
+      return;
+    }
     const recPaceInput = event.target.closest('.mseries-rec-pace-input');
     if (recPaceInput) {
       recPaceInput.dataset.digits = recPaceInput.value.replace(/[^0-9]/g, '').slice(0, 4);
@@ -10859,6 +11175,19 @@ function masterWire(key) {
       const paceEntry = getMaster().find((e) => e.id === recPaceInput.closest('.athlete-item').dataset.id);
       masterSeriesUpdateRecMetersNote(recPaceInput, paceBlock, paceEntry);
       masterSeriesInvalidate(recPaceInput);
+      return;
+    }
+    const distRecPaceInput = event.target.closest('.mseries-dist-rec-pace-input');
+    if (distRecPaceInput) {
+      distRecPaceInput.dataset.digits = distRecPaceInput.value.replace(/[^0-9]/g, '').slice(0, 4);
+      distRecPaceInput.value = seriesFormatRecMask(distRecPaceInput.dataset.digits);
+      const end = distRecPaceInput.value.length;
+      distRecPaceInput.setSelectionRange(end, end);
+      const distPaceBlock = masterSeriesFindBlock(distRecPaceInput);
+      distPaceBlock.distRecPaceOverride = distRecPaceInput.dataset.digits;
+      const distPaceEntry = getMaster().find((e) => e.id === distRecPaceInput.closest('.athlete-item').dataset.id);
+      masterSeriesUpdateDistRecMetersNote(distRecPaceInput, distPaceBlock, distPaceEntry);
+      masterSeriesInvalidate(distRecPaceInput);
       return;
     }
     const recMetersInput = event.target.closest('.mseries-rec-meters-input, .mseries-rec-meters-walk-input, .mseries-rec-meters-run-input');
@@ -10875,6 +11204,22 @@ function masterWire(key) {
       const metersEntry = getMaster().find((e) => e.id === recMetersInput.closest('.athlete-item').dataset.id);
       masterSeriesUpdateRecMetersNote(recMetersInput, metersBlock, metersEntry);
       masterSeriesInvalidate(recMetersInput);
+      return;
+    }
+    const distRecMetersInput = event.target.closest('.mseries-dist-rec-meters-input, .mseries-dist-rec-meters-walk-input, .mseries-dist-rec-meters-run-input');
+    if (distRecMetersInput) {
+      distRecMetersInput.value = distRecMetersInput.value.replace(/[^0-9]/g, '').slice(0, 5);
+      const distMetersBlock = masterSeriesFindBlock(distRecMetersInput);
+      if (distRecMetersInput.classList.contains('mseries-dist-rec-meters-walk-input')) {
+        distMetersBlock.distRecMetersWalk = distRecMetersInput.value;
+      } else if (distRecMetersInput.classList.contains('mseries-dist-rec-meters-run-input')) {
+        distMetersBlock.distRecMetersRun = distRecMetersInput.value;
+      } else {
+        distMetersBlock.distRecMeters = distRecMetersInput.value;
+      }
+      const distMetersEntry = getMaster().find((e) => e.id === distRecMetersInput.closest('.athlete-item').dataset.id);
+      masterSeriesUpdateDistRecMetersNote(distRecMetersInput, distMetersBlock, distMetersEntry);
+      masterSeriesInvalidate(distRecMetersInput);
       return;
     }
     const strengthMetersInput = event.target.closest('.mseries-strength-meters-input');
@@ -11409,7 +11754,7 @@ function trainingMonthGroups() {
 function milTrainingWorkoutSummaryMarkup(training, resultBlocks) {
   const lines = [];
 
-  // Stesso recupero "tra le serie" (gapBefore) mancante nel riepilogo
+  // Stesso recupero "tra i blocchi" (gapBefore) mancante nel riepilogo
   // Master — vedi masterTrainingWorkoutSummaryMarkup.
   const gapSuffix = (block, skip) => {
     if (skip || !block.gapBefore || block.gapBefore.skip) {
@@ -11432,7 +11777,8 @@ function milTrainingWorkoutSummaryMarkup(training, resultBlocks) {
       .filter((b) => b.id === rawId || b.id.startsWith(`${rawId}-g`))
       .forEach((block, i) => {
         const prefix = block.kind === 'repeat' ? 'Corsa ' : '';
-        lines.push(`${prefix}${masterTrainingBlockLabel(block)}, ${masterTrainingRecLabel(block)}${gapSuffix(block, isFirstInSequence && i === 0)}`);
+        const distRecLabel = masterTrainingDistRecLabel(block);
+        lines.push(`${prefix}${masterTrainingBlockLabel(block)}, ${masterTrainingRecLabel(block)}${distRecLabel ? `, ${distRecLabel}` : ''}${gapSuffix(block, isFirstInSequence && i === 0)}`);
       });
   };
 
@@ -11925,7 +12271,7 @@ function milCompactBlockPairs(block, T, totalKm, vam = null) {
   return distances.map((dist) => {
     const seconds = RipeteCalc.repeatSecondsForDist(T, dist, totalKm, effRec);
     const time = escapeHtml(RipeteCalc.formatSeconds(seconds));
-    return `<span class="mil-time-pair"><b>${dist}m</b><span class="mil-time-val">${time}</span></span>`;
+    return `<span class="mil-time-pair"><b>${dist}m</b><span class="mil-time-val">${time}</span><span class="mil-time-extra">${escapeHtml(masterSeriesPaceLabel(dist, seconds))} · ${escapeHtml(masterSeriesPer100Label(dist, seconds))}</span></span>`;
   });
 }
 
@@ -12052,8 +12398,8 @@ if (milSeriesBackdrop) {
 
 // Nome proposto per l'allenamento: compatto, senza spazi inutili né unità di
 // misura ("3x200/300/400 + 3x400 + 1x500"), col recupero in fondo se è lo
-// stesso su tutti i blocchi — e quello tra le serie se c'è più di un blocco
-// (es. "rec 1'30" e 2'00" tra le serie"). Solo un suggerimento: il campo
+// stesso su tutti i blocchi — e quello tra i blocchi se c'è più di un blocco
+// (es. "rec 1'30" e 2'00" tra i blocchi"). Solo un suggerimento: il campo
 // resta libero, lo si può sempre riscrivere.
 function milDefaultTrainingName(blocks) {
   const blocksText = blocks
@@ -12086,7 +12432,7 @@ function milDefaultTrainingName(blocks) {
     recParts.push(internalRecs.join('/'));
   }
   if (gapRecs.length) {
-    recParts.push(`${gapRecs.join('/')} tra le serie`);
+    recParts.push(`${gapRecs.join('/')} tra i blocchi`);
   }
   const recText = recParts.length ? ` rec ${recParts.join(' e ')}` : '';
   return `${blocksText}${recText}`;
@@ -12268,6 +12614,12 @@ if (milSeriesBody) {
       return;
     }
 
+    const distRecActiveInput = event.target.closest('.mseries-dist-rec-active-input');
+    if (distRecActiveInput) {
+      milSeriesFindBlock(distRecActiveInput).distRecActive = distRecActiveInput.checked;
+      return;
+    }
+
     const gapRecActiveInput = event.target.closest('.mseries-gap-rec-active-input');
     if (gapRecActiveInput) {
       milSeriesFindBlock(gapRecActiveInput).gapBefore.recActive = gapRecActiveInput.checked;
@@ -12392,6 +12744,12 @@ if (milSeriesBody) {
       renderMilSeries();
       return;
     }
+    const distRecModeInput = event.target.closest('.mseries-dist-rec-mode-input');
+    if (distRecModeInput) {
+      milSeriesFindBlock(distRecModeInput).distRecMode = distRecModeInput.value;
+      renderMilSeries();
+      return;
+    }
     const strengthTypeInput = event.target.closest('.mseries-strength-type-input');
     if (strengthTypeInput) {
       milSeriesFindExercise(strengthTypeInput).type = strengthTypeInput.value;
@@ -12406,7 +12764,7 @@ if (milSeriesBody) {
   });
 
   milSeriesBody.addEventListener('focusin', (event) => {
-    const input = event.target.closest('.mseries-reps-input, .mseries-dist-input, .mseries-rec-input, .mseries-gap-rec-input, .mseries-rest-rec-input, .mseries-rec-meters-input, .mseries-rec-meters-walk-input, .mseries-rec-meters-run-input, .mseries-rec-pace-input, .mseries-strength-meters-input, .mseries-strength-numserie-input, .mseries-strength-descent-pace-input, .mseries-strength-reps-input, .mseries-strength-descent-reps-input, .mseries-fartlek-hard-input, .mseries-fartlek-easy-input, .mseries-fartlek-reps-input, .mseries-curve-laps-input');
+    const input = event.target.closest('.mseries-reps-input, .mseries-dist-input, .mseries-rec-input, .mseries-gap-rec-input, .mseries-rest-rec-input, .mseries-rec-meters-input, .mseries-rec-meters-walk-input, .mseries-rec-meters-run-input, .mseries-rec-pace-input, .mseries-dist-rec-input, .mseries-dist-rec-meters-input, .mseries-dist-rec-meters-walk-input, .mseries-dist-rec-meters-run-input, .mseries-dist-rec-pace-input, .mseries-strength-meters-input, .mseries-strength-numserie-input, .mseries-strength-descent-pace-input, .mseries-strength-reps-input, .mseries-strength-descent-reps-input, .mseries-fartlek-hard-input, .mseries-fartlek-easy-input, .mseries-fartlek-reps-input, .mseries-curve-laps-input');
     if (input) {
       input.select();
     }
@@ -12456,6 +12814,19 @@ if (milSeriesBody) {
       milSeriesFindBlock(recInput).recDigits = recInput.dataset.digits;
       return;
     }
+    const distRecInput = event.target.closest('.mseries-dist-rec-input');
+    if (distRecInput) {
+      if (event.key !== 'Backspace' && event.key !== 'Delete') {
+        return;
+      }
+      event.preventDefault();
+      distRecInput.dataset.digits = (distRecInput.dataset.digits || '').slice(0, -1);
+      distRecInput.value = seriesFormatRecMask(distRecInput.dataset.digits);
+      const end = distRecInput.value.length;
+      distRecInput.setSelectionRange(end, end);
+      milSeriesFindBlock(distRecInput).distRecDigits = distRecInput.dataset.digits;
+      return;
+    }
     const recPaceInput = event.target.closest('.mseries-rec-pace-input');
     if (recPaceInput) {
       if (event.key !== 'Backspace' && event.key !== 'Delete') {
@@ -12469,6 +12840,21 @@ if (milSeriesBody) {
       const block = milSeriesFindBlock(recPaceInput);
       block.recPaceOverride = recPaceInput.dataset.digits;
       masterSeriesUpdateRecMetersNote(recPaceInput, block, null);
+      return;
+    }
+    const distRecPaceInput = event.target.closest('.mseries-dist-rec-pace-input');
+    if (distRecPaceInput) {
+      if (event.key !== 'Backspace' && event.key !== 'Delete') {
+        return;
+      }
+      event.preventDefault();
+      distRecPaceInput.dataset.digits = (distRecPaceInput.dataset.digits || '').slice(0, -1);
+      distRecPaceInput.value = seriesFormatRecMask(distRecPaceInput.dataset.digits);
+      const end = distRecPaceInput.value.length;
+      distRecPaceInput.setSelectionRange(end, end);
+      const distBlock = milSeriesFindBlock(distRecPaceInput);
+      distBlock.distRecPaceOverride = distRecPaceInput.dataset.digits;
+      masterSeriesUpdateDistRecMetersNote(distRecPaceInput, distBlock, null);
       return;
     }
     const strengthDescentPaceInput = event.target.closest('.mseries-strength-descent-pace-input');
@@ -12505,6 +12891,7 @@ if (milSeriesBody) {
       const distBlock = milSeriesFindBlock(distInput);
       distBlock.dist = distInput.value;
       masterSeriesUpdateBlockVolumeNote(distInput, distBlock);
+      masterSeriesUpdateRecSectionVisibility(distInput, distBlock);
       masterSeriesUpdateStrengthCorsaTotal(distInput, milSeriesState.strength);
       return;
     }
@@ -12561,6 +12948,15 @@ if (milSeriesBody) {
       milSeriesFindBlock(recInput).recDigits = recInput.dataset.digits;
       return;
     }
+    const distRecInput = event.target.closest('.mseries-dist-rec-input');
+    if (distRecInput) {
+      distRecInput.dataset.digits = distRecInput.value.replace(/[^0-9]/g, '').slice(0, 4);
+      distRecInput.value = seriesFormatRecMask(distRecInput.dataset.digits);
+      const end = distRecInput.value.length;
+      distRecInput.setSelectionRange(end, end);
+      milSeriesFindBlock(distRecInput).distRecDigits = distRecInput.dataset.digits;
+      return;
+    }
     const recPaceInput = event.target.closest('.mseries-rec-pace-input');
     if (recPaceInput) {
       recPaceInput.dataset.digits = recPaceInput.value.replace(/[^0-9]/g, '').slice(0, 4);
@@ -12570,6 +12966,17 @@ if (milSeriesBody) {
       const paceBlock = milSeriesFindBlock(recPaceInput);
       paceBlock.recPaceOverride = recPaceInput.dataset.digits;
       masterSeriesUpdateRecMetersNote(recPaceInput, paceBlock, null);
+      return;
+    }
+    const distRecPaceInput = event.target.closest('.mseries-dist-rec-pace-input');
+    if (distRecPaceInput) {
+      distRecPaceInput.dataset.digits = distRecPaceInput.value.replace(/[^0-9]/g, '').slice(0, 4);
+      distRecPaceInput.value = seriesFormatRecMask(distRecPaceInput.dataset.digits);
+      const end = distRecPaceInput.value.length;
+      distRecPaceInput.setSelectionRange(end, end);
+      const distPaceBlock = milSeriesFindBlock(distRecPaceInput);
+      distPaceBlock.distRecPaceOverride = distRecPaceInput.dataset.digits;
+      masterSeriesUpdateDistRecMetersNote(distRecPaceInput, distPaceBlock, null);
       return;
     }
     const recMetersInput = event.target.closest('.mseries-rec-meters-input, .mseries-rec-meters-walk-input, .mseries-rec-meters-run-input');
@@ -12584,6 +12991,20 @@ if (milSeriesBody) {
         metersBlock.recMeters = recMetersInput.value;
       }
       masterSeriesUpdateRecMetersNote(recMetersInput, metersBlock, null);
+      return;
+    }
+    const distRecMetersInput = event.target.closest('.mseries-dist-rec-meters-input, .mseries-dist-rec-meters-walk-input, .mseries-dist-rec-meters-run-input');
+    if (distRecMetersInput) {
+      distRecMetersInput.value = distRecMetersInput.value.replace(/[^0-9]/g, '').slice(0, 5);
+      const distMetersBlock = milSeriesFindBlock(distRecMetersInput);
+      if (distRecMetersInput.classList.contains('mseries-dist-rec-meters-walk-input')) {
+        distMetersBlock.distRecMetersWalk = distRecMetersInput.value;
+      } else if (distRecMetersInput.classList.contains('mseries-dist-rec-meters-run-input')) {
+        distMetersBlock.distRecMetersRun = distRecMetersInput.value;
+      } else {
+        distMetersBlock.distRecMeters = distRecMetersInput.value;
+      }
+      masterSeriesUpdateDistRecMetersNote(distRecMetersInput, distMetersBlock, null);
       return;
     }
     const strengthMetersInput = event.target.closest('.mseries-strength-meters-input');
@@ -13103,7 +13524,7 @@ function renderRipetute() {
     if (ripetuteOutput) {
       ripetuteOutput.hidden = false;
       ripetuteOutput.innerHTML = RipeteCalc.repeatTimesFor(T, ripetuteState.vol, ripetuteState.rec)
-        .map(({ dist, seconds }) => `<div class="calc-out-tile"><b>${escapeHtml(RipeteCalc.formatSeconds(seconds))}</b><span>${dist} m</span></div>`)
+        .map(({ dist, seconds }) => `<div class="calc-out-tile"><b>${escapeHtml(RipeteCalc.formatSeconds(seconds))}</b><span>${dist} m</span>${masterSeriesPaceExtraMarkup(dist, seconds)}</div>`)
         .join('');
     }
     const near = Math.round(T / 5) * 5;
@@ -13605,8 +14026,9 @@ function renderInfoDoc() {
         <ul>
           <li><b>Distanze non standard</b>: la percentuale del passo base si ricava allungando la stessa retta della tabella (0,93 a 200 m, +0,02 ogni 100 m) anche oltre i 600 m o sotto i 200 m.</li>
           <li><b>Volume totale</b>: somma di ripetute × distanza su tutti i blocchi della serie (es. 10×400 + 3×200 = 4,6 km).</li>
-          <li><b>Pause lunghe tra le serie</b>: sotto i ${gapMedMin}′ il volume conta per intero nel calcolo del passo; da ${gapMedMin}′ a meno di ${gapLongMin}′ si tolgono ${gapMedKm} km dal volume usato; da ${gapLongMin}′ in su se ne tolgono ${gapLongKm} (per ogni pausa in quella fascia — il volume "reale" della seduta mostrato in cima resta invariato).</li>
+          <li><b>Pause lunghe tra i blocchi</b>: sotto i ${gapMedMin}′ il volume conta per intero nel calcolo del passo; da ${gapMedMin}′ a meno di ${gapLongMin}′ si tolgono ${gapMedKm} km dal volume usato; da ${gapLongMin}′ in su se ne tolgono ${gapLongKm} (per ogni pausa in quella fascia — il volume "reale" della seduta mostrato in cima resta invariato).</li>
           <li><b>Recupero attivo</b> (corsetta blanda invece di stare fermi): vale in media il ${infoPct(RipeteCalc.ACTIVE_REC_LONG_FACTOR)} di un recupero passivo della stessa durata; sotto ${RipeteCalc.ACTIVE_REC_BREAKPOINT}″ l'effetto è più tenue (${infoPct(RipeteCalc.ACTIVE_REC_SHORT_FACTOR)}). Il recupero "equivalente fermo" così ottenuto sostituisce quello vero ovunque sopra (tempo target e soglie del volume), senza altre modifiche alle formule.</li>
+          <li><b>Recupero tra le serie</b>: con una piramide di distanze diverse (es. 300/400/600) compare anche questo secondo recupero, da usare tra una distanza e l'altra della stessa ripetuta — solo informativo (tipo, quanto, se attivo), non cambia il tempo target né il volume usato nel calcolo.</li>
         </ul>
       </div>
     </details>
