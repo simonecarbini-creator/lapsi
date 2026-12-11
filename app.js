@@ -1,5 +1,5 @@
-const APP_BUILD = '2026-12-11a';
-console.log('[Lapsi] build', APP_BUILD, '— recupero "tra le serie" nelle piramidi, passo e tempo ogni 100m nelle stime, passo+metri nei test VAM/soglia');
+const APP_BUILD = '2026-12-11b';
+console.log('[Lapsi] build', APP_BUILD, '— layout a griglia nel gruppo militari, data modificabile e nota manuale nello storico allenamenti');
 
 // Autodifesa contro l'HTML in cache: su iPhone, un'icona salvata in Home può
 // restare bloccata su un index.html vecchio mentre questo script (grazie al
@@ -1854,6 +1854,68 @@ function showTrainingSavePrompt(message, { detail = '', placeholder = '', defaul
       overlay.classList.add('is-open');
       input.focus();
       input.select();
+    });
+  });
+}
+
+// Solo la data, senza nome né spunta "Programma una data" (quella serve a
+// scegliere SE impostarla, qui la si sta già cambiando di proposito) — per
+// le voci manuali di "Programma allenamento" (vedi trainingEntryTemplate),
+// che altrimenti non hanno alcun modo di cambiare la data dopo la prima
+// scrittura. Risolve con la data in formato it. "gg/mm/aa", o null se
+// annullato.
+function showDateChangePrompt(currentDateIt) {
+  document.querySelectorAll('.app-overlay').forEach((el) => el.remove());
+
+  return new Promise((resolve) => {
+    const nativeValue = (currentDateIt && itDateToIso(currentDateIt)) || todayNativeDateValue();
+    const overlay = document.createElement('div');
+    overlay.className = 'app-overlay app-confirm';
+    overlay.innerHTML = `
+      <div class="app-confirm-box" role="dialog" aria-modal="true">
+        <div class="app-confirm-text">Data dell'allenamento</div>
+        <input class="native-date" type="date" value="${nativeValue}" />
+        <div class="app-confirm-actions">
+          <button type="button" class="app-btn app-btn-success" data-choice="ok">Salva</button>
+          <button type="button" class="app-btn app-btn-ghost" data-choice="cancel">Annulla</button>
+        </div>
+      </div>
+    `;
+    const dateInput = overlay.querySelector('.native-date');
+
+    let settled = false;
+    const close = (accepted) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      document.removeEventListener('keydown', onKey);
+      const date = dateInput.value ? isoDateToIt(dateInput.value) : currentDateIt;
+      dismissOverlay(overlay, () => resolve(accepted ? date : null));
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        close(false);
+      } else if (event.key === 'Enter') {
+        close(true);
+      }
+    };
+
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay) {
+        close(false);
+      }
+      const choiceButton = event.target.closest('[data-choice]');
+      if (choiceButton) {
+        close(choiceButton.dataset.choice === 'ok');
+      }
+    });
+    document.addEventListener('keydown', onKey);
+
+    document.body.appendChild(overlay);
+    requestAnimationFrame(() => {
+      overlay.classList.add('is-open');
+      dateInput.focus();
     });
   });
 }
@@ -11944,10 +12006,12 @@ function trainingEntryTemplate(entry, { expanded = false } = {}) {
       <span class="mil-training-date">${escapeHtml(trainingDateLabel(entry.date))}</span>
       <span class="mil-training-name" title="${escapeHtml(preview)}">${escapeHtml(preview)} <span class="mil-training-manual-mark" title="Voce inserita manualmente">*</span></span>
       <button type="button" class="training-entry-toggle" aria-expanded="${expanded}" aria-label="Apri/chiudi voce">${chevron}</button>
+      <button type="button" class="training-entry-date-edit" aria-label="Cambia la data di questa voce">${MTEST_EDIT_ICON}</button>
       <button type="button" class="training-entry-del" aria-label="Elimina voce">${trash}</button>
     </div>
     <div class="training-entry-body" ${expanded ? '' : 'hidden'}>
       <div class="training-entry-editor" contenteditable="true" data-placeholder="Scrivi qui…"></div>
+      <div class="training-entry-manual-note"><em>* voce inserita manualmente</em></div>
     </div>
   `;
   item.querySelector('.training-entry-editor').innerHTML = entry.html || '';
@@ -12104,6 +12168,18 @@ if (trainingNotesList) {
 
     if (toggleBtn) {
       toggleTrainingEntry(toggleBtn.closest('.training-entry'));
+      return;
+    }
+
+    const dateEditBtn = event.target.closest('.training-entry-date-edit');
+    if (dateEditBtn) {
+      const entryEl = dateEditBtn.closest('.training-entry-manual');
+      const newDate = await showDateChangePrompt(entryEl.dataset.date);
+      if (newDate === null) {
+        return;
+      }
+      entryEl.dataset.date = newDate;
+      entryEl.querySelector('.mil-training-date').textContent = trainingDateLabel(newDate);
       return;
     }
 
@@ -12286,11 +12362,17 @@ function milAthleteCompactRowMarkup(athlete, blocks, totalKm, { readOnly = false
   const delButton = readOnly
     ? ''
     : `<button type="button" class="mil-ath-del" data-ath="${escapeHtml(athlete.id)}" aria-label="Togli ${escapeHtml(athlete.name)} da questo elenco" title="Togli dall'elenco">${MTEST_DEL_ICON}</button>`;
+  // Nome+cestino su una riga a parte sopra i tempi (non più affiancati):
+  // così i tempi partono sempre dallo stesso punto a sinistra per ogni
+  // atleta, non spostati a seconda di quanto è lungo il nome — vedi
+  // .mil-time-pair per l'allineamento a colonna di distanza/tempo/passo.
   return `
     <div class="mil-ath-compact-row" data-ath="${escapeHtml(athlete.id)}">
-      <span class="mil-ath-compact-name">${escapeHtml(athlete.name)}</span>
+      <div class="mil-ath-compact-head">
+        <span class="mil-ath-compact-name">${escapeHtml(athlete.name)}</span>
+        ${delButton}
+      </div>
       <span class="mil-ath-compact-times">${timesHtml}</span>
-      ${delButton}
     </div>
   `;
 }

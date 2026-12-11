@@ -376,7 +376,8 @@ button, input {
 }
 
 .mil-training-edit,
-.mil-training-del {
+.mil-training-del,
+.training-entry-date-edit {
   flex-shrink: 0;
   width: 26px;
   height: 26px;
@@ -387,7 +388,8 @@ button, input {
   justify-content: center;
 }
 
-.mil-training-edit {
+.mil-training-edit,
+.training-entry-date-edit {
   background: var(--bg-strong);
   color: var(--muted);
 }
@@ -416,6 +418,17 @@ button, input {
 .mil-training-manual-mark {
   color: var(--muted);
   font-weight: 700;
+}
+
+/* Richiamo all'asterisco, in fondo alla voce aperta (vedi
+   trainingEntryTemplate) — spiega cosa significa senza dover tenere a
+   mente il titolo del marcatore. */
+.training-entry-manual-note {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--card-border);
+  font-size: 0.76rem;
+  color: var(--muted);
 }
 
 /* Voce appena creata con "+ Nuova voce": solo data + cestino per annullare,
@@ -464,10 +477,14 @@ button, input {
   overflow: hidden;
 }
 
+/* Nome+cestino sopra, tempi sotto (non più affiancati): così i tempi
+   partono sempre dalla stessa colonna per ogni atleta, invece di dipendere
+   da quanto è lungo il nome — vedi .mil-time-pair per le larghezze fisse
+   che allineano distanza/tempo/passo riga per riga. */
 .mil-ath-compact-row {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  flex-direction: column;
+  gap: 4px;
   padding: 9px 10px;
   background: var(--bg-strong);
 }
@@ -476,16 +493,19 @@ button, input {
   border-top: 1px dotted var(--card-border);
 }
 
-/* Larghezza fissa (non sul contenuto): i tempi partono sempre dallo stesso
-   punto per ogni atleta, invece di dipendere da quanto è lungo il nome. Un
-   nome più lungo tronca con i puntini anziché spostare la colonna. */
+.mil-ath-compact-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .mil-ath-compact-name {
-  flex: 0 0 122px;
-  max-width: 122px;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding-top: 2px;
   font-size: 0.86rem;
   font-weight: 700;
   color: var(--text);
@@ -496,8 +516,6 @@ button, input {
    distanze o più blocchi l'elenco resta ordinato senza bisogno di andare a
    capo in mezzo al testo. */
 .mil-ath-compact-times {
-  flex: 1;
-  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -531,6 +549,14 @@ button, input {
   color: var(--muted);
 }
 
+/* Larghezza fissa anche sul tempo (non solo sulla distanza): altrimenti
+   passo/100m che segue parte più o meno a destra a seconda di quante cifre
+   ha il tempo di quella riga ("37″" contro "2′06″"), perdendo l'allineamento
+   a colonna tra una distanza e l'altra, e tra un atleta e l'altro. */
+.mil-time-val {
+  flex: 0 0 48px;
+}
+
 .mil-time-pair-invalid {
   font-style: italic;
   color: var(--muted);
@@ -539,6 +565,8 @@ button, input {
 /* Passo/100m a fianco del tempo, stesso ruolo di .calc-out-tile-extra ma
    sulla riga invece che sotto — qui lo spazio è orizzontale, non verticale. */
 .mil-time-extra {
+  flex: 1;
+  min-width: 0;
   font-size: 0.68rem;
   font-style: italic;
   color: var(--muted);
