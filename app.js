@@ -1,5 +1,5 @@
-const APP_BUILD = '2026-12-11c';
-console.log('[Lapsi] build', APP_BUILD, '— data modificabile anche per gli allenamenti a blocchi, ×N sopra gli input in Ripetute/Forza, Gradoni di corsa veloce a distanza');
+const APP_BUILD = '2026-12-11d';
+console.log('[Lapsi] build', APP_BUILD, '— ×N di gruppo spostato sopra il blocco nelle Ripetute, grafico a barre della serie calcolata');
 
 // Autodifesa contro l'HTML in cache: su iPhone, un'icona salvata in Home può
 // restare bloccata su un index.html vecchio mentre questo script (grazie al
@@ -7548,19 +7548,27 @@ function masterSeriesBlockRowMarkup(block, index, vam = null, canDelete = index 
   // con una piramide ("300/400/600") serve anche se le ripetute sono 1 —
   // vedi il listener su .mseries-dist-input per l'aggiornamento dal vivo.
   const singleDist = masterSeriesParseDistances(block.dist).length <= 1;
+  // "×N" (ripeti l'intero blocco, vedi showGroupRepeatPrompt) sopra tutto,
+  // come i gruppi "N volte" di Garmin Connect — non più una pillola in
+  // fondo al box, dopo il volume: era facile non notarla lì.
+  const grouped = block.groupRepeat && block.groupRepeat.count > 1;
+  const groupHead = `
+    <div class="mseries-strength-group-head">
+      <button type="button" class="mseries-strength-group-btn mseries-strength-group-btn-head${grouped ? ' mseries-strength-group-btn-active' : ''}" data-block-id="${block.id}" aria-label="Ripeti il blocco" title="Ripeti il blocco">× ${grouped ? block.groupRepeat.count : 'N'} volte</button>
+    </div>
+    ${masterSeriesGroupRecapMarkup(block.groupRepeat)}
+  `;
   return `
     <div class="mseries-block" data-block-id="${block.id}">
-      <div class="mseries-block-row-head">
-        <span class="mseries-x">×</span>
-        <input type="text" inputmode="numeric" autocomplete="off" class="mseries-reps-input" data-block-id="${block.id}" value="${escapeHtml(block.reps)}" placeholder="N" aria-label="Numero ripetute" />
-        <span class="mseries-reps-head-label">volte</span>
-        <button type="button" class="mseries-del-block-btn" data-block-id="${block.id}" aria-label="Rimuovi blocco"${canDelete ? '' : ' disabled'}>${MTEST_DEL_ICON}</button>
-      </div>
+      ${groupHead}
       <div class="mseries-block-row">
+        <input type="text" inputmode="numeric" autocomplete="off" class="mseries-reps-input" data-block-id="${block.id}" value="${escapeHtml(block.reps)}" placeholder="N" aria-label="Numero ripetute" />
+        <span class="mseries-x">×</span>
         <div class="mseries-dist-wrap">
           <input type="text" inputmode="numeric" autocomplete="off" class="mseries-dist-input" data-block-id="${block.id}" value="${escapeHtml(block.dist)}" placeholder="es. 400" aria-label="Distanze" />
           <button type="button" class="mseries-dist-slash-btn" data-block-id="${block.id}" aria-label="Inserisci /">/</button>
         </div>
+        <button type="button" class="mseries-del-block-btn" data-block-id="${block.id}" aria-label="Rimuovi blocco"${canDelete ? '' : ' disabled'}>${MTEST_DEL_ICON}</button>
       </div>
       <div class="mseries-block-rec-section"${singleRep ? ' hidden' : ''}>
         <span class="mseries-rec-section-label">Recupero tra le ripetute</span>
@@ -7616,10 +7624,9 @@ function masterSeriesBlockVolumeNoteText(block) {
 function masterSeriesBlockVolumeNoteMarkup(block) {
   const note = masterSeriesBlockVolumeNoteText(block);
   return `
-    ${masterSeriesGroupRecapMarkup(block.groupRepeat)}
     <div class="mseries-block-volume-row">
       <div class="mseries-block-volume-note"${note ? '' : ' hidden'}>${escapeHtml(note)}</div>
-      ${masterSeriesDragCopyFooterMarkup(true, block.groupRepeat)}
+      ${masterSeriesDragCopyFooterMarkup(false)}
     </div>
   `;
 }
@@ -7911,6 +7918,81 @@ function masterSeriesResultRestMarkup(rest) {
   return `
     <div class="mseries-result-block mseries-result-rest">
       <div class="mseries-result-header"><b>Riposo</b><span>${escapeHtml(label)} · ${escapeHtml(impact)}</span></div>
+    </div>
+  `;
+}
+
+// Sequenza "appiattita" di corsa/recupero di una serie già calcolata (dopo
+// "Calcola serie", T e vam noti): un segmento per ogni singola ripetuta e
+// per ogni pausa, nell'ordine in cui si corrono — non uno per blocco, serve
+// a disegnare il grafico a barre colorate qui sotto come i repeat di Garmin
+// Connect (vedi la conversazione). Fartlek/curve sono descrittivi (nessun
+// tempo calcolato, vedi masterSeriesFartlekSummaryText) e restano fuori.
+function masterSeriesWorkoutChartSegments(expandedBlocks, T, totalKm, vam) {
+  const segments = [];
+  const addRest = (recDigits, recActive, skip) => {
+    if (skip) {
+      return;
+    }
+    const rec = seriesParseRecSeconds(recDigits);
+    if (!rec) {
+      return;
+    }
+    segments.push({ type: 'rest', seconds: RipeteCalc.effectiveRecovery(rec, recActive) });
+  };
+  (expandedBlocks || []).forEach((block, index) => {
+    if (index > 0 && block.gapBefore) {
+      addRest(block.gapBefore.recDigits, block.gapBefore.recActive, block.gapBefore.skip);
+    }
+    if (block.kind === 'rest') {
+      addRest(block.recDigits, block.recActive, false);
+      return;
+    }
+    if (block.kind === 'fartlek' || block.kind === 'curve') {
+      return;
+    }
+    const reps = Math.max(1, parseInt(block.reps, 10) || 1);
+    const distances = masterSeriesParseDistances(block.dist);
+    const resolved = masterSeriesResolveRecovery(block, vam);
+    if (!distances.length || !resolved) {
+      return;
+    }
+    const distResolved = distances.length > 1 ? masterSeriesResolveDistRecovery(block, vam) : null;
+    for (let pass = 0; pass < reps; pass++) {
+      distances.forEach((dist, di) => {
+        segments.push({ type: 'run', seconds: RipeteCalc.repeatSecondsForDist(T, dist, totalKm, resolved.effRec) });
+        if (di < distances.length - 1 && distResolved) {
+          segments.push({ type: 'rest', seconds: distResolved.effRec });
+        }
+      });
+      if (pass < reps - 1) {
+        segments.push({ type: 'rest', seconds: resolved.effRec });
+      }
+    }
+  });
+  return segments;
+}
+
+// Grafico a barre colorate: larghezza di ogni segmento proporzionale ai
+// secondi, per capire a colpo d'occhio la struttura della serie — come
+// l'immagine di Garmin Connect allegata in conversazione (box "N volte" con
+// le ripetute e i recuperi in sequenza). Niente grafico se non c'è almeno
+// una ripetuta vera e propria (es. solo riposo, o blocchi incompleti).
+function masterSeriesWorkoutChartMarkup(segments) {
+  if (!segments.some((seg) => seg.type === 'run' && seg.seconds > 0)) {
+    return '';
+  }
+  const bar = segments
+    .filter((seg) => seg.seconds > 0)
+    .map((seg) => `<span class="mseries-chart-seg mseries-chart-seg-${seg.type}" style="flex-grow:${seg.seconds}"></span>`)
+    .join('');
+  return `
+    <div class="mseries-workout-chart">
+      <div class="mseries-workout-chart-bar">${bar}</div>
+      <div class="mseries-workout-chart-legend">
+        <span class="mseries-chart-legend-item"><span class="mseries-chart-swatch mseries-chart-swatch-run"></span>corsa</span>
+        <span class="mseries-chart-legend-item"><span class="mseries-chart-swatch mseries-chart-swatch-rest"></span>recupero</span>
+      </div>
     </div>
   `;
 }
@@ -8781,6 +8863,7 @@ function masterSeriesBuilderMarkup(entry) {
     const { volumeLine: strengthVolumeLine, eccentricLine: strengthEccentricLine } = state.strength.enabled
       ? masterSeriesStrengthSummaryLines(state.strength)
       : { volumeLine: '', eccentricLine: '' };
+    const chartSegments = masterSeriesWorkoutChartSegments([...repeatItems, ...expandedBlocks], T, totalKm, vam);
     return `
       <div class="mtest-proj-group mseries-proj-group">
         <span class="mtest-proj-group-label mtest-proj-group-label-thousand">Ripetute</span>
@@ -8791,6 +8874,7 @@ function masterSeriesBuilderMarkup(entry) {
               : strengthVolumeLine}
             <button type="button" class="mseries-reload-btn" data-id="${entry.id}" aria-label="Modifica allenamento" title="Modifica allenamento">✎</button>
           </div>
+          ${masterSeriesWorkoutChartMarkup(chartSegments)}
           ${state.strength.enabled ? strengthEccentricLine : ''}
           ${repeatItems.map((item) => {
             // Stesso compare dei blocchi normali sotto: senza, "Confronta" sui

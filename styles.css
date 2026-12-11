@@ -4908,22 +4908,6 @@ button:active {
   margin-bottom: 0;
 }
 
-/* "× N volte" sopra le distanze, come i "repeat" di Garmin Connect — non più
-   "N × distanza" sulla stessa riga (vedi masterSeriesBlockRowMarkup). */
-.mseries-block-row-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.mseries-reps-head-label {
-  flex: 1 1 auto;
-  font-size: 0.88rem;
-  font-weight: 700;
-  color: var(--text);
-}
-
 .mseries-block-row {
   display: flex;
   align-items: center;
@@ -5742,6 +5726,64 @@ button:active {
   font-size: 0.72rem;
   color: var(--muted);
   font-weight: 400;
+}
+
+/* Grafico a barre colorate della serie calcolata: un segmento per ogni
+   ripetuta/recupero (vedi masterSeriesWorkoutChartSegments), ispirato ai
+   repeat di Garmin Connect allegati in conversazione. */
+.mseries-workout-chart {
+  margin-bottom: 10px;
+}
+
+.mseries-workout-chart-bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--bg-strong);
+}
+
+.mseries-chart-seg {
+  display: block;
+  min-width: 2px;
+}
+
+.mseries-chart-seg-run {
+  background: var(--thousand-color);
+}
+
+.mseries-chart-seg-rest {
+  background: rgba(15, 23, 42, 0.18);
+}
+
+.mseries-workout-chart-legend {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.mseries-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mseries-chart-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.mseries-chart-swatch-run {
+  background: var(--thousand-color);
+}
+
+.mseries-chart-swatch-rest {
+  background: rgba(15, 23, 42, 0.18);
 }
 
 .mseries-result-block-invalid {
