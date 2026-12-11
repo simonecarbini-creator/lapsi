@@ -1,5 +1,5 @@
-const APP_BUILD = '2026-12-11b';
-console.log('[Lapsi] build', APP_BUILD, '— layout a griglia nel gruppo militari, data modificabile e nota manuale nello storico allenamenti');
+const APP_BUILD = '2026-12-11c';
+console.log('[Lapsi] build', APP_BUILD, '— data modificabile anche per gli allenamenti a blocchi, ×N sopra gli input in Ripetute/Forza, Gradoni di corsa veloce a distanza');
 
 // Autodifesa contro l'HTML in cache: su iPhone, un'icona salvata in Home può
 // restare bloccata su un index.html vecchio mentre questo script (grazie al
@@ -6263,6 +6263,10 @@ const MTEST_CHECK_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" aria-h
 const MTEST_RELOAD_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>';
 const MTEST_DEL_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 10v6M14 10v6" /></svg>';
 const MTEST_EDIT_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+// Icona "cambia data" — distinta dalla matita (MTEST_EDIT_ICON, che per le
+// voci del simulatore riapre tutto il blocco): usata dove si cambia SOLO la
+// data, su voci manuali e simulate (vedi showDateChangePrompt).
+const MTEST_CALENDAR_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
 const MTEST_INFO_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><circle cx="12" cy="7.5" r="0.6" fill="currentColor" stroke="none"/></svg>';
 const MTEST_CLOSE_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>';
 const MTEST_PLUS_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
@@ -6348,13 +6352,13 @@ function masterSeriesDefaultStrengthExercise() {
     kind: 'strength',
     id: `mstr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     type: RipeteCalc.STRENGTH_EXERCISES[0][0],
-    // Distanza di una salita, in metri — solo per le 3 salite (gli unici
-    // tipi "a tempo", vedi RipeteCalc.strengthSecondsFromMeters).
+    // Distanza, in metri — per i tipi "a tempo" (le 3 salite + i gradoni di
+    // corsa veloce, vedi RipeteCalc.strengthSecondsFromMeters e
+    // masterSeriesExerciseTypeChanged per il default di 10m su quest'ultimo).
     meters: '',
-    // Ripetizioni per serie: per tutti i tipi "a ripetizioni" (tutto tranne
-    // le 3 salite) — vedi RipeteCalc.strengthSecondsFromReps.
+    // Ripetizioni per serie: per tutti gli altri tipi, "a ripetizioni" —
+    // vedi RipeteCalc.strengthSecondsFromReps.
     reps: '',
-    numSerie: '1',
     // Ritorno "in corsa blanda" — solo per le 3 salite (STRENGTH_SALITA_TYPES):
     // passo al km (stesse cifre mascherate mm'ss" di recPaceOverride altrove),
     // la durata del ritorno si ricava da questo passo e dalla distanza della
@@ -6365,10 +6369,11 @@ function masterSeriesDefaultStrengthExercise() {
     // una delle 3 in RipeteCalc.STRENGTH_DESCENTS, vuoto = nessuna.
     descentType: '',
     descentReps: '',
-    // Come groupRepeat sui blocchi di corsa (pulsante "×N"): qui però è solo
-    // descrittivo (il recupero tra le ripetizioni non entra in nessun
-    // calcolo, gli esercizi di forza non hanno un gapBefore) — moltiplica
-    // semplicemente volume/eccentrico per "count" (vedi masterSeriesStrengthItemCalc).
+    // Stesso "×N" dei blocchi di corsa (vedi showGroupRepeatPrompt): qui è
+    // l'UNICO moltiplicatore di volume/eccentrico (ha sostituito "quante
+    // serie"), il recupero tra le ripetizioni resta solo descrittivo (gli
+    // esercizi di forza non hanno un gapBefore da dedurre) — vedi
+    // masterSeriesStrengthItemCalc.
     groupRepeat: null,
   };
 }
@@ -6645,17 +6650,20 @@ function masterSeriesStrengthItemCalc(item) {
     return { volume: 0, eccentrico: 0 };
   }
   const countMode = def[4];
-  const numSerie = Math.max(1, parseInt(item.numSerie, 10) || 1);
+  // "×N" (vedi masterSeriesDefaultStrengthExercise) ha sostituito "quante
+  // serie": un solo moltiplicatore per tutto l'esercizio (discesa/ritorno
+  // compresi), non più due separati che si sommavano — vedi la conversazione.
+  const groupCount = item.groupRepeat && item.groupRepeat.count > 1 ? item.groupRepeat.count : 1;
   const serieSeconds = countMode === 'secondi'
     ? masterSeriesStrengthItemSeconds(item)
     : RipeteCalc.strengthSecondsFromReps(parseInt(item.reps, 10) || 0, item.type);
-  const mainSeconds = RipeteCalc.strengthPieceSeconds(serieSeconds, numSerie);
+  const mainSeconds = RipeteCalc.strengthPieceSeconds(serieSeconds, groupCount);
   let volume = RipeteCalc.strengthVolumeEquivalent(mainSeconds, item.type);
   let eccentrico = RipeteCalc.strengthEccentricoSeconds(mainSeconds, item.type);
 
   if (masterSeriesStrengthHasGradoniDescent(item.type) && item.descentType) {
     const descentSerieSeconds = RipeteCalc.strengthSecondsFromReps(parseInt(item.descentReps, 10) || 0, item.descentType);
-    const descentSeconds = RipeteCalc.strengthPieceSeconds(descentSerieSeconds, numSerie);
+    const descentSeconds = RipeteCalc.strengthPieceSeconds(descentSerieSeconds, groupCount);
     volume += RipeteCalc.strengthVolumeEquivalent(descentSeconds, item.descentType);
     eccentrico += RipeteCalc.strengthEccentricoSeconds(descentSeconds, item.descentType);
   } else if (masterSeriesStrengthIsSalita(item.type) && item.descentRun) {
@@ -6666,18 +6674,13 @@ function masterSeriesStrengthItemCalc(item) {
     const paceSeconds = seriesParseRecSeconds(item.descentPaceDigits);
     if (meters && paceSeconds) {
       const perDescentSeconds = MezzofondoCalc.recoverySecondsFromRunMeters(meters, paceSeconds / 60);
-      const returnSeconds = RipeteCalc.strengthPieceSeconds(perDescentSeconds, numSerie);
+      const returnSeconds = RipeteCalc.strengthPieceSeconds(perDescentSeconds, groupCount);
       volume += RipeteCalc.strengthVolumeEquivalent(returnSeconds, RipeteCalc.STRENGTH_RETURN_JOG[0]);
       eccentrico += RipeteCalc.strengthEccentricoSeconds(returnSeconds, RipeteCalc.STRENGTH_RETURN_JOG[0]);
     }
   }
 
-  // "×N" (vedi masterSeriesDefaultStrengthExercise): tutto l'esercizio
-  // appena calcolato si ripete "count" volte, puro moltiplicatore — il
-  // recupero del gruppo qui è solo descrittivo, non ha un gapBefore da
-  // dedurre come i blocchi di corsa.
-  const groupCount = item.groupRepeat && item.groupRepeat.count > 1 ? item.groupRepeat.count : 1;
-  return { volume: volume * groupCount, eccentrico: eccentrico * groupCount };
+  return { volume, eccentrico };
 }
 
 // Volume equivalente + carico eccentrico totali di tutti gli esercizi del
@@ -6812,23 +6815,6 @@ function masterSeriesUpdateStrengthPaceNote(inputEl, ex) {
     return;
   }
   noteEl.textContent = masterSeriesStrengthReturnPaceNote(ex);
-}
-
-// Stesso motivo, per la frase sotto "Ripetizioni per discesa" (vedi
-// masterSeriesStrengthRowMarkup) che ricorda quante discese ci sono già —
-// tante quante le salite, "Quante serie" per i tipi da gradoni — aggiornata
-// mentre si digita quel numero.
-function masterSeriesUpdateStrengthDescentHint(inputEl, ex) {
-  if (!masterSeriesStrengthHasGradoniDescent(ex.type) || !ex.descentType) {
-    return;
-  }
-  const row = inputEl.closest('.mseries-strength-row');
-  const hintEl = row && row.querySelector('.mseries-strength-descent-hint');
-  if (!hintEl) {
-    return;
-  }
-  const numSerie = Math.max(1, parseInt(ex.numSerie, 10) || 1);
-  hintEl.textContent = `Quante ripetizioni per OGNI discesa, non quante discese: le discese sono già tante quante le salite qui sopra (${numSerie}).`;
 }
 
 // Stesso motivo di masterSeriesUpdateStrengthNote, ma per le due righe di
@@ -7175,7 +7161,18 @@ function masterSeriesStrengthFieldMarkup(caption, inputHtml) {
 function masterSeriesStrengthRepsCaption(countMode) {
   if (countMode === 'per-gamba') return 'Ripetizioni (per gamba)';
   if (countMode === 'per-lato') return 'Ripetizioni (per lato)';
-  return 'Ripetizioni';
+  return 'Ripetizioni totali';
+}
+
+// Cambio tipo di esercizio: solo "Gradoni di corsa veloce" ha un default per
+// "Distanza" diverso dal vuoto (10m, chiesto esplicitamente) — è un tratto
+// corso di continuo, non a ripetizioni discrete, e senza un default si
+// apriva a 0m (campo "Distanza" vuoto, quindi niente contributo al volume).
+function masterSeriesExerciseTypeChanged(ex, newType) {
+  ex.type = newType;
+  if (newType === 'gradoni-corsa' && !ex.meters) {
+    ex.meters = '10';
+  }
 }
 
 function masterSeriesStrengthRowMarkup(ex) {
@@ -7210,11 +7207,17 @@ function masterSeriesStrengthRowMarkup(ex) {
       </div>
     `);
   }
-  const numSerieField = masterSeriesStrengthFieldMarkup(isSalita ? 'Quante salite' : 'Quante serie', `
-    <div class="mseries-strength-field-input">
-      <input type="text" inputmode="numeric" autocomplete="off" class="mseries-strength-numserie-input" data-ex-id="${ex.id}" value="${escapeHtml(ex.numSerie)}" placeholder="1" aria-label="${isSalita ? 'Numero di salite' : 'Numero di serie'}" />
+  // "×N volte" sopra tutto, come le Ripetute (vedi masterSeriesBlockRowMarkup):
+  // non più "Quante serie"/"Quante salite", un campo a parte che si limitava
+  // a moltiplicare senza poter dire anche il recupero tra una serie e
+  // l'altra — ora lo stesso ×N che ripete l'intero esercizio (già esisteva,
+  // vedi showGroupRepeatPrompt) è l'UNICO moltiplicatore, recupero incluso.
+  const grouped = ex.groupRepeat && ex.groupRepeat.count > 1;
+  const groupHead = `
+    <div class="mseries-strength-group-head">
+      <button type="button" class="mseries-strength-group-btn mseries-strength-group-btn-head${grouped ? ' mseries-strength-group-btn-active' : ''}" aria-label="Quante volte ripetere l'esercizio" title="Quante volte ripetere l'esercizio">× ${grouped ? ex.groupRepeat.count : 'N'} volte</button>
     </div>
-  `);
+  `;
 
   let descentBlock = '';
   if (isGradoni) {
@@ -7239,7 +7242,7 @@ function masterSeriesStrengthRowMarkup(ex) {
               <input type="text" inputmode="numeric" autocomplete="off" class="mseries-strength-descent-reps-input" data-ex-id="${ex.id}" value="${escapeHtml(ex.descentReps)}" placeholder="0" aria-label="Ripetizioni per discesa" />
             </div>
           `)}
-          <p class="mseries-strength-descent-hint">Quante ripetizioni per OGNI discesa, non quante discese: le discese sono già tante quante le salite qui sopra (${Math.max(1, parseInt(ex.numSerie, 10) || 1)}).</p>
+          <p class="mseries-strength-descent-hint">Quante ripetizioni per OGNI discesa, non quante discese: le discese sono già tante quante le salite qui sopra (${grouped ? ex.groupRepeat.count : 1}, vedi "× volte" in cima).</p>
         ` : ''}
       </div>
     `;
@@ -7264,18 +7267,18 @@ function masterSeriesStrengthRowMarkup(ex) {
 
   return `
     <div class="mseries-strength-row" data-ex-id="${ex.id}">
+      ${groupHead}
       <div class="mseries-strength-row-head">
         <select class="mseries-strength-type-input" data-ex-id="${ex.id}" aria-label="Tipo di esercizio">${typeOptions}</select>
         <button type="button" class="mseries-strength-del-btn" data-ex-id="${ex.id}" aria-label="Rimuovi esercizio">${MTEST_DEL_ICON}</button>
       </div>
       <div class="mseries-strength-fields">
         ${durationField}
-        ${numSerieField}
       </div>
       ${descentBlock}
       <div class="mseries-strength-ex-note"${note ? '' : ' hidden'}>${escapeHtml(note)}</div>
       ${masterSeriesGroupRecapMarkup(ex.groupRepeat)}
-      ${masterSeriesDragCopyFooterMarkup(true, ex.groupRepeat)}
+      ${masterSeriesDragCopyFooterMarkup(false)}
     </div>
   `;
 }
@@ -7547,14 +7550,17 @@ function masterSeriesBlockRowMarkup(block, index, vam = null, canDelete = index 
   const singleDist = masterSeriesParseDistances(block.dist).length <= 1;
   return `
     <div class="mseries-block" data-block-id="${block.id}">
-      <div class="mseries-block-row">
-        <input type="text" inputmode="numeric" autocomplete="off" class="mseries-reps-input" data-block-id="${block.id}" value="${escapeHtml(block.reps)}" placeholder="N" aria-label="Numero ripetute" />
+      <div class="mseries-block-row-head">
         <span class="mseries-x">×</span>
+        <input type="text" inputmode="numeric" autocomplete="off" class="mseries-reps-input" data-block-id="${block.id}" value="${escapeHtml(block.reps)}" placeholder="N" aria-label="Numero ripetute" />
+        <span class="mseries-reps-head-label">volte</span>
+        <button type="button" class="mseries-del-block-btn" data-block-id="${block.id}" aria-label="Rimuovi blocco"${canDelete ? '' : ' disabled'}>${MTEST_DEL_ICON}</button>
+      </div>
+      <div class="mseries-block-row">
         <div class="mseries-dist-wrap">
           <input type="text" inputmode="numeric" autocomplete="off" class="mseries-dist-input" data-block-id="${block.id}" value="${escapeHtml(block.dist)}" placeholder="es. 400" aria-label="Distanze" />
           <button type="button" class="mseries-dist-slash-btn" data-block-id="${block.id}" aria-label="Inserisci /">/</button>
         </div>
-        <button type="button" class="mseries-del-block-btn" data-block-id="${block.id}" aria-label="Rimuovi blocco"${canDelete ? '' : ' disabled'}>${MTEST_DEL_ICON}</button>
       </div>
       <div class="mseries-block-rec-section"${singleRep ? ' hidden' : ''}>
         <span class="mseries-rec-section-label">Recupero tra le ripetute</span>
@@ -7793,14 +7799,12 @@ function masterSeriesRestMarkup(rest) {
 
 // Box del blocco fartlek: tutto testo libero (nessun calcolo, scelta
 // esplicita — vedi la conversazione), solo per ricordare la struttura
-// dell'allenamento nel riepilogo e nello storico.
-function masterSeriesFartlekMarkup(item, canDelete = true) {
+// dell'allenamento nel riepilogo e nello storico. Niente titolo "Fartlek" qui
+// dentro: lo dice già il pulsante di modalità attivo sopra (vedi
+// masterSeriesModeMarkup), ripeterlo era ridondante.
+function masterSeriesFartlekMarkup(item) {
   return `
     <div class="mseries-fartlek-block" data-block-id="${item.id}">
-      <div class="mseries-fartlek-head">
-        <span class="mseries-fartlek-label">Fartlek</span>
-        <button type="button" class="mseries-del-block-btn" data-block-id="${item.id}" aria-label="Elimina blocco fartlek"${canDelete ? '' : ' disabled'}>${MTEST_DEL_ICON}</button>
-      </div>
       <div class="field-row">
         <div class="field-group">
           <label>Forte</label>
@@ -7821,14 +7825,11 @@ function masterSeriesFartlekMarkup(item, canDelete = true) {
 }
 
 // Box del blocco curve: giri + quale tratto si corre veloce — stesso
-// principio del fartlek, descrittivo.
-function masterSeriesCurveMarkup(item, canDelete = true) {
+// principio del fartlek, descrittivo. Niente titolo "Curve" qui dentro, per
+// lo stesso motivo di masterSeriesFartlekMarkup.
+function masterSeriesCurveMarkup(item) {
   return `
     <div class="mseries-curve-block" data-block-id="${item.id}">
-      <div class="mseries-curve-head">
-        <span class="mseries-curve-label">Curve</span>
-        <button type="button" class="mseries-del-block-btn" data-block-id="${item.id}" aria-label="Elimina blocco curve"${canDelete ? '' : ' disabled'}>${MTEST_DEL_ICON}</button>
-      </div>
       <div class="field-row">
         <div class="field-group">
           <label>Giri</label>
@@ -7859,7 +7860,7 @@ function masterSeriesBlockUnitMarkup(block, index, vam, canDelete) {
     return `
       <div class="mseries-block-unit" data-block-id="${block.id}">
         ${index > 0 ? masterSeriesGapMarkup(block) : ''}
-        ${masterSeriesFartlekMarkup(block, canDelete)}
+        ${masterSeriesFartlekMarkup(block)}
       </div>
     `;
   }
@@ -7867,7 +7868,7 @@ function masterSeriesBlockUnitMarkup(block, index, vam, canDelete) {
     return `
       <div class="mseries-block-unit" data-block-id="${block.id}">
         ${index > 0 ? masterSeriesGapMarkup(block) : ''}
-        ${masterSeriesCurveMarkup(block, canDelete)}
+        ${masterSeriesCurveMarkup(block)}
       </div>
     `;
   }
@@ -8226,13 +8227,18 @@ function masterSeriesStrengthExerciseSummaryText(ex) {
   const def = RipeteCalc.strengthFindDef(ex.type);
   const label = def ? def[1] : ex.type;
   const countMode = def ? def[4] : 'totale';
+  // "numSerie" non esiste più (sostituito da "×N", vedi groupRepeat più
+  // sotto): un record salvato PRIMA di questo cambio può averlo ancora con
+  // un valore > 1, mostrato qui come prefisso — nei nuovi è sempre assente,
+  // niente prefisso ridondante "1 × ...".
   const numSerie = Math.max(1, parseInt(ex.numSerie, 10) || 1);
+  const seriePrefix = numSerie > 1 ? `${numSerie} × ` : '';
   let mainPart;
   if (countMode === 'secondi') {
-    mainPart = `${numSerie} × ${ex.meters || 0} m`;
+    mainPart = `${seriePrefix}${ex.meters || 0} m`;
   } else {
     const countLabel = countMode === 'per-gamba' ? ' per gamba' : countMode === 'per-lato' ? ' per lato' : '';
-    mainPart = `${numSerie} × ${ex.reps || 0} rip.${countLabel}`;
+    mainPart = `${seriePrefix}${ex.reps || 0} rip.${countLabel}`;
   }
   const extras = [];
   if (masterSeriesStrengthHasGradoniDescent(ex.type) && ex.descentType) {
@@ -8833,6 +8839,12 @@ function masterSeriesBuilderMarkup(entry) {
     .map((block, index) => masterSeriesBlockUnitMarkup(block, index, vam, mode === 'ripetute' && index !== 0))
     .join('');
 
+  // Niente più "Aggiungi riposo" nel markup sotto: ogni blocco dal secondo
+  // in poi ha già il suo "recupero tra i blocchi" automatico (vedi
+  // masterSeriesGapMarkup), un riposo esplicito a parte era ridondante —
+  // vedi la conversazione. masterSeriesRestMarkup/masterSeriesDefaultRest
+  // restano comunque: servono a mostrare/cancellare un riposo di un
+  // allenamento salvato PRIMA di questo cambio, riaperto in modifica.
   return `
     <div class="mtest-proj-group mseries-proj-group">
       <span class="mtest-proj-group-label mtest-proj-group-label-thousand">Ripetute</span>
@@ -8842,7 +8854,6 @@ function masterSeriesBuilderMarkup(entry) {
       ${mode !== 'ripetute' ? '' : `
         <div class="mseries-add-row">
           <button type="button" class="mseries-add-block-btn" data-id="${entry.id}">${MTEST_PLUS_ICON} Aggiungi blocco</button>
-          <button type="button" class="mseries-add-rest-btn" data-id="${entry.id}">${MTEST_PLUS_ICON} Aggiungi riposo</button>
           ${masterSeriesBlockClipboard ? `<button type="button" class="mseries-block-paste-btn" data-id="${entry.id}">${MTEST_COPY_ICON} Incolla</button>` : ''}
         </div>
       `}
@@ -10360,18 +10371,6 @@ async function handleMasterListClick(event) {
     return;
   }
 
-  const addRestBtn = event.target.closest('.mseries-add-rest-btn');
-  if (addRestBtn) {
-    const athleteId = addRestBtn.dataset.id;
-    const state = masterSeriesGetState(athleteId);
-    const block = masterSeriesDefaultRest();
-    state.blocks.push(block);
-    state.showResults = false;
-    renderMaster();
-    scrollNewBlockIntoView(document.querySelector(`.athlete-item[data-id="${athleteId}"]`), block.id);
-    return;
-  }
-
   const modeBtn = event.target.closest('.mseries-mode-btn');
   if (modeBtn) {
     const athleteId = modeBtn.dataset.id;
@@ -10881,7 +10880,7 @@ function masterWire(key) {
   // compilato senza doverlo prima svuotare a mano). 'focusin' invece di
   // 'focus' perché quest'ultimo non risale (bubble) fino a masterListEl.
   masterOn(key, masterListEl, 'focusin', (event) => {
-    const input = event.target.closest('.mseries-reps-input, .mseries-dist-input, .mseries-rec-input, .mseries-gap-rec-input, .mseries-rest-rec-input, .mseries-rec-meters-input, .mseries-rec-meters-walk-input, .mseries-rec-meters-run-input, .mseries-rec-pace-input, .mseries-dist-rec-input, .mseries-dist-rec-meters-input, .mseries-dist-rec-meters-walk-input, .mseries-dist-rec-meters-run-input, .mseries-dist-rec-pace-input, .mseries-strength-meters-input, .mseries-strength-numserie-input, .mseries-strength-descent-pace-input, .mseries-strength-reps-input, .mseries-strength-descent-reps-input, .mseries-fartlek-hard-input, .mseries-fartlek-easy-input, .mseries-fartlek-reps-input, .mseries-curve-laps-input');
+    const input = event.target.closest('.mseries-reps-input, .mseries-dist-input, .mseries-rec-input, .mseries-gap-rec-input, .mseries-rest-rec-input, .mseries-rec-meters-input, .mseries-rec-meters-walk-input, .mseries-rec-meters-run-input, .mseries-rec-pace-input, .mseries-dist-rec-input, .mseries-dist-rec-meters-input, .mseries-dist-rec-meters-walk-input, .mseries-dist-rec-meters-run-input, .mseries-dist-rec-pace-input, .mseries-strength-meters-input, .mseries-strength-descent-pace-input, .mseries-strength-reps-input, .mseries-strength-descent-reps-input, .mseries-fartlek-hard-input, .mseries-fartlek-easy-input, .mseries-fartlek-reps-input, .mseries-curve-laps-input');
     if (input) {
       input.select();
     }
@@ -11086,7 +11085,7 @@ function masterWire(key) {
     const strengthTypeInput = event.target.closest('.mseries-strength-type-input');
     if (strengthTypeInput) {
       const state = masterSeriesGetState(strengthTypeInput.closest('.athlete-item').dataset.id);
-      masterSeriesFindExercise(strengthTypeInput).type = strengthTypeInput.value;
+      masterSeriesExerciseTypeChanged(masterSeriesFindExercise(strengthTypeInput), strengthTypeInput.value);
       state.showResults = false;
       renderMaster();
       return;
@@ -11294,18 +11293,6 @@ function masterWire(key) {
       masterSeriesUpdateStrengthPaceNote(strengthMetersInput, ex);
       masterSeriesUpdateStrengthTotals(strengthMetersInput, state.strength);
       masterSeriesInvalidate(strengthMetersInput);
-      return;
-    }
-    const strengthNumSerieInput = event.target.closest('.mseries-strength-numserie-input');
-    if (strengthNumSerieInput) {
-      strengthNumSerieInput.value = strengthNumSerieInput.value.replace(/[^0-9]/g, '').slice(0, 2);
-      const state = masterSeriesGetState(strengthNumSerieInput.closest('.athlete-item').dataset.id);
-      const ex = masterSeriesFindExercise(strengthNumSerieInput);
-      ex.numSerie = strengthNumSerieInput.value;
-      masterSeriesUpdateStrengthNote(strengthNumSerieInput, ex);
-      masterSeriesUpdateStrengthDescentHint(strengthNumSerieInput, ex);
-      masterSeriesUpdateStrengthTotals(strengthNumSerieInput, state.strength);
-      masterSeriesInvalidate(strengthNumSerieInput);
       return;
     }
     const strengthDescentPaceInput = event.target.closest('.mseries-strength-descent-pace-input');
@@ -11922,6 +11909,7 @@ function milTrainingSimRowMarkup(training) {
       <span class="mil-training-date">${escapeHtml(trainingDateLabel(training.date))}</span>
       <span class="mil-training-name" title="${escapeHtml(training.name)}">${escapeHtml(training.name)}</span>
       <button type="button" class="training-entry-toggle" aria-expanded="false" aria-label="Apri/chiudi dettagli">${chevron}</button>
+      <button type="button" class="training-entry-date-edit" aria-label="Cambia la data di questo allenamento">${MTEST_CALENDAR_ICON}</button>
       <button type="button" class="mil-training-edit" data-id="${escapeHtml(training.id)}" aria-label="Modifica questo allenamento">${MTEST_EDIT_ICON}</button>
       <button type="button" class="mil-training-del" data-id="${escapeHtml(training.id)}" aria-label="Elimina questo allenamento">${MTEST_DEL_ICON}</button>
     </div>
@@ -12006,7 +11994,7 @@ function trainingEntryTemplate(entry, { expanded = false } = {}) {
       <span class="mil-training-date">${escapeHtml(trainingDateLabel(entry.date))}</span>
       <span class="mil-training-name" title="${escapeHtml(preview)}">${escapeHtml(preview)} <span class="mil-training-manual-mark" title="Voce inserita manualmente">*</span></span>
       <button type="button" class="training-entry-toggle" aria-expanded="${expanded}" aria-label="Apri/chiudi voce">${chevron}</button>
-      <button type="button" class="training-entry-date-edit" aria-label="Cambia la data di questa voce">${MTEST_EDIT_ICON}</button>
+      <button type="button" class="training-entry-date-edit" aria-label="Cambia la data di questa voce">${MTEST_CALENDAR_ICON}</button>
       <button type="button" class="training-entry-del" aria-label="Elimina voce">${trash}</button>
     </div>
     <div class="training-entry-body" ${expanded ? '' : 'hidden'}>
@@ -12173,13 +12161,25 @@ if (trainingNotesList) {
 
     const dateEditBtn = event.target.closest('.training-entry-date-edit');
     if (dateEditBtn) {
-      const entryEl = dateEditBtn.closest('.training-entry-manual');
-      const newDate = await showDateChangePrompt(entryEl.dataset.date);
+      const entryEl = dateEditBtn.closest('.training-entry');
+      const isSim = entryEl.classList.contains('training-entry-sim');
+      // Le voci manuali restano in sospeso nel DOM fino al "Salva" globale
+      // (vedi collectTrainingEntriesFromDom), quelle del simulatore invece
+      // si scrivono subito, come già fa mil-training-del.
+      const currentDate = isSim
+        ? (readMilTrainings().find((t) => t.id === entryEl.dataset.id) || {}).date
+        : entryEl.dataset.date;
+      const newDate = await showDateChangePrompt(currentDate);
       if (newDate === null) {
         return;
       }
-      entryEl.dataset.date = newDate;
-      entryEl.querySelector('.mil-training-date').textContent = trainingDateLabel(newDate);
+      if (isSim) {
+        saveMilTrainings(readMilTrainings().map((t) => (t.id === entryEl.dataset.id ? { ...t, date: newDate } : t)));
+        renderTrainingEntries();
+      } else {
+        entryEl.dataset.date = newDate;
+        entryEl.querySelector('.mil-training-date').textContent = trainingDateLabel(newDate);
+      }
       return;
     }
 
@@ -12323,7 +12323,6 @@ function milSeriesEditorMarkup() {
       ${mode !== 'ripetute' ? '' : `
         <div class="mseries-add-row">
           <button type="button" class="mseries-add-block-btn" id="mil-series-add-block">${MTEST_PLUS_ICON} Aggiungi blocco</button>
-          <button type="button" class="mseries-add-rest-btn" id="mil-series-add-rest">${MTEST_PLUS_ICON} Aggiungi riposo</button>
           ${masterSeriesBlockClipboard ? `<button type="button" class="mseries-block-paste-btn" id="mil-series-block-paste">${MTEST_COPY_ICON} Incolla</button>` : ''}
         </div>
       `}
@@ -12598,15 +12597,6 @@ if (milSeriesBody) {
       return;
     }
 
-    const addRestBtn = event.target.closest('#mil-series-add-rest');
-    if (addRestBtn) {
-      const block = masterSeriesDefaultRest();
-      milSeriesState.blocks.push(block);
-      renderMilSeries();
-      scrollNewBlockIntoView(milSeriesBody, block.id);
-      return;
-    }
-
     const modeBtn = event.target.closest('.mseries-mode-btn');
     if (modeBtn) {
       const mode = modeBtn.dataset.mode;
@@ -12834,7 +12824,7 @@ if (milSeriesBody) {
     }
     const strengthTypeInput = event.target.closest('.mseries-strength-type-input');
     if (strengthTypeInput) {
-      milSeriesFindExercise(strengthTypeInput).type = strengthTypeInput.value;
+      masterSeriesExerciseTypeChanged(milSeriesFindExercise(strengthTypeInput), strengthTypeInput.value);
       renderMilSeries();
       return;
     }
@@ -12846,7 +12836,7 @@ if (milSeriesBody) {
   });
 
   milSeriesBody.addEventListener('focusin', (event) => {
-    const input = event.target.closest('.mseries-reps-input, .mseries-dist-input, .mseries-rec-input, .mseries-gap-rec-input, .mseries-rest-rec-input, .mseries-rec-meters-input, .mseries-rec-meters-walk-input, .mseries-rec-meters-run-input, .mseries-rec-pace-input, .mseries-dist-rec-input, .mseries-dist-rec-meters-input, .mseries-dist-rec-meters-walk-input, .mseries-dist-rec-meters-run-input, .mseries-dist-rec-pace-input, .mseries-strength-meters-input, .mseries-strength-numserie-input, .mseries-strength-descent-pace-input, .mseries-strength-reps-input, .mseries-strength-descent-reps-input, .mseries-fartlek-hard-input, .mseries-fartlek-easy-input, .mseries-fartlek-reps-input, .mseries-curve-laps-input');
+    const input = event.target.closest('.mseries-reps-input, .mseries-dist-input, .mseries-rec-input, .mseries-gap-rec-input, .mseries-rest-rec-input, .mseries-rec-meters-input, .mseries-rec-meters-walk-input, .mseries-rec-meters-run-input, .mseries-rec-pace-input, .mseries-dist-rec-input, .mseries-dist-rec-meters-input, .mseries-dist-rec-meters-walk-input, .mseries-dist-rec-meters-run-input, .mseries-dist-rec-pace-input, .mseries-strength-meters-input, .mseries-strength-descent-pace-input, .mseries-strength-reps-input, .mseries-strength-descent-reps-input, .mseries-fartlek-hard-input, .mseries-fartlek-easy-input, .mseries-fartlek-reps-input, .mseries-curve-laps-input');
     if (input) {
       input.select();
     }
@@ -13097,16 +13087,6 @@ if (milSeriesBody) {
       masterSeriesUpdateStrengthNote(strengthMetersInput, ex);
       masterSeriesUpdateStrengthPaceNote(strengthMetersInput, ex);
       masterSeriesUpdateStrengthTotals(strengthMetersInput, milSeriesState.strength);
-      return;
-    }
-    const strengthNumSerieInput = event.target.closest('.mseries-strength-numserie-input');
-    if (strengthNumSerieInput) {
-      strengthNumSerieInput.value = strengthNumSerieInput.value.replace(/[^0-9]/g, '').slice(0, 2);
-      const ex = milSeriesFindExercise(strengthNumSerieInput);
-      ex.numSerie = strengthNumSerieInput.value;
-      masterSeriesUpdateStrengthNote(strengthNumSerieInput, ex);
-      masterSeriesUpdateStrengthDescentHint(strengthNumSerieInput, ex);
-      masterSeriesUpdateStrengthTotals(strengthNumSerieInput, milSeriesState.strength);
       return;
     }
     const strengthDescentPaceInput = event.target.closest('.mseries-strength-descent-pace-input');

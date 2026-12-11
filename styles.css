@@ -4896,25 +4896,6 @@ button:active {
   background: var(--bg-strong);
 }
 
-.mseries-fartlek-head,
-.mseries-curve-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.mseries-fartlek-label,
-.mseries-curve-label {
-  flex: 1 1 auto;
-  /* Più grande delle label dei campi qui sotto (Forte/Piano/Giri, 0.96rem
-     di default): è il titolo del blocco, deve risaltare su di loro, non il
-     contrario. */
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--text);
-}
-
 .mseries-result-fartlek,
 .mseries-result-curve {
   padding: 8px 10px;
@@ -4925,6 +4906,22 @@ button:active {
 .mseries-result-fartlek .mseries-result-header,
 .mseries-result-curve .mseries-result-header {
   margin-bottom: 0;
+}
+
+/* "× N volte" sopra le distanze, come i "repeat" di Garmin Connect — non più
+   "N × distanza" sulla stessa riga (vedi masterSeriesBlockRowMarkup). */
+.mseries-block-row-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.mseries-reps-head-label {
+  flex: 1 1 auto;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text);
 }
 
 .mseries-block-row {
@@ -5432,6 +5429,10 @@ button:active {
   text-align: center;
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
+  /* Altrimenti eredita il colore spento di .mseries-strength-field-input
+     (pensato per l'unità di misura accanto, es. "m"): il valore scritto
+     sembrava disabilitato anche se l'input è normalissimo. */
+  color: var(--text);
 }
 
 /* Passo di ritorno di una salita (mm'ss"/km): più largo dei campi sopra,
@@ -5446,6 +5447,7 @@ button:active {
   text-align: center;
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
+  color: var(--text);
 }
 
 .mseries-strength-descent-pace-note {
@@ -5552,6 +5554,22 @@ button:active {
 
 .mseries-strength-group-btn:hover {
   background: rgba(233, 233, 233, 0.95);
+}
+
+/* Variante "testata" dello stesso pulsante, sopra il tipo di esercizio
+   invece che in fondo al box (vedi masterSeriesStrengthRowMarkup — "×N
+   volte" per esteso, come l'analogo delle Ripetute): sostituisce "Quante
+   serie", non più un campo a parte. */
+.mseries-strength-group-head {
+  margin-bottom: 8px;
+}
+
+.mseries-strength-group-btn-head {
+  min-width: 0;
+  height: auto;
+  padding: 6px 12px;
+  font-size: 0.86rem;
+  font-weight: 700;
 }
 
 .mseries-strength-group-btn-active {

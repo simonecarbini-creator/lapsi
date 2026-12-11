@@ -177,7 +177,10 @@
     ['sagittali-1g', 'Sagittali stessa gamba', 2.6, 1.7, 'per-gamba', 1.6],
     ['bulgaro-saltato', 'Squat bulgaro saltato', 3.2, 2.0, 'per-gamba', 2.0],
     ['gradoni-laterale', 'Gradoni in salita laterale', 2.0, 0.6, 'per-lato', 0.8],
-    ['gradoni-corsa', 'Gradoni di corsa veloce', 2.2, 0.4, 'totale', 0.5],
+    // 'secondi' (non più 'totale'): è un tratto corso di continuo sui
+    // gradoni, non a ripetizioni discrete — si misura in distanza come le
+    // 3 salite qui sotto, vedi STRENGTH_METERS_SPEED.
+    ['gradoni-corsa', 'Gradoni di corsa veloce', 2.2, 0, 'secondi', 0.5],
     ['balzi-squat', 'Balzi a squat gradone-gradone', 2.8, 1.3, 'totale', 1.2],
     ['balzi-squat-1g', 'Balzi a squat gradone-gradone monopodalici', 3.6, 1.5, 'per-gamba', 1.6],
     ['saltelli-rigidi', 'Saltelli piedi pari ginocchia bloccate', 2.0, 0.5, 'totale', 1.0],
@@ -213,15 +216,19 @@
 
   const STRENGTH_SCALE = 3.5;
 
-  // Velocità stimata (m/s) per convertire metri -> secondi, solo per le 3
-  // salite (dove ha senso pensare in distanza invece che in tempo) — stima
-  // approssimativa, pensata per essere ritoccata qui se non rispecchia il
-  // ritmo reale. Gli esercizi a ripetizioni non hanno un equivalente in
-  // metri, solo in secondi diretti o ripetizioni.
+  // Velocità stimata (m/s) per convertire metri -> secondi, solo per i tipi
+  // "a tempo" (le 3 salite + i gradoni di corsa veloce, dove ha senso
+  // pensare in distanza invece che in tempo) — stima approssimativa,
+  // pensata per essere ritoccata qui se non rispecchia il ritmo reale. Gli
+  // esercizi a ripetizioni non hanno un equivalente in metri, solo in
+  // secondi diretti o ripetizioni.
   const STRENGTH_METERS_SPEED = {
     'salita-dolce': 2.8,
     'salita-media': 2.4,
     'salita-ripida': 2.0,
+    // Più lenta della salita più ripida: sono gradini veri, non un pendio,
+    // serve più tempo per sollevarsi a ogni passo anche "di corsa veloce".
+    'gradoni-corsa': 1.8,
   };
 
   // Cerca una voce per chiave in tutte e tre le liste (esercizi principali,

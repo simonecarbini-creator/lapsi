@@ -96,7 +96,6 @@ che si ritocca un coefficiente in <code>ripetute-calc.js</code>.</p>
   }
   assertEqual(Math.round(strengthPiece('bulgaro-saltato', 10, 5).vol), 2240, '5x10 bulgaro saltato per gamba === 2240 m (esatto)');
   assertEqual(Math.round(strengthPiece('jump-squat-1g', 8, 4).vol), 1344, '4x8 jumping squat per gamba === 1344 m');
-  assertEqual(Math.round(strengthPiece('gradoni-corsa', 30, 8).vol), 739, '8x30 gradoni di corsa === 739 m');
 
   // Jumping squat bipodalico (esempio dato dall'utente): 4x15 === 90" sotto
   // sforzo, 819 m equivalenti (90*2,6*3,5, l'utente aveva arrotondato a
@@ -124,7 +123,7 @@ che si ritocca un coefficiente in <code>ripetute-calc.js</code>.</p>
 
   // Le 3 salite restano a tempo diretto (secPerRip 0, conteggio 'secondi').
   assertEqual(RipeteCalc.strengthFindDef('salita-media')[4], 'secondi', 'salita-media si conta a tempo, non a ripetizioni');
-  assertEqual(RipeteCalc.strengthFindDef('gradoni-corsa')[4], 'totale', 'gradoni-corsa si conta a ripetizioni (totale)');
+  assertEqual(RipeteCalc.strengthFindDef('gradoni-corsa')[4], 'secondi', 'gradoni-corsa si conta a distanza (secondi), non a ripetizioni');
 
   // Le 3 discese e il ritorno in corsa blanda si trovano anche loro, pur
   // non essendo nella select principale (STRENGTH_EXERCISES).
@@ -137,10 +136,10 @@ che si ritocca un coefficiente in <code>ripetute-calc.js</code>.</p>
   assertEqual(RipeteCalc.STRENGTH_GRADONI_TYPES.includes('sagittali-alt'), false, 'sagittali-alt non è un tipo "da gradoni" (sul posto)');
   assertEqual(RipeteCalc.STRENGTH_SALITA_TYPES.includes('salita-ripida'), true, 'salita-ripida è una salita');
 
-  // Metri -> secondi, solo per le 3 salite (non più gradoni-corsa, ora a
-  // ripetizioni).
+  // Metri -> secondi, per le 3 salite e i gradoni di corsa veloce.
   assertEqual(Math.round(RipeteCalc.strengthSecondsFromMeters('salita-media', 100) * 100) / 100, 41.67, 'strengthSecondsFromMeters("salita-media", 100) ≈ 41,67"');
-  assertEqual(RipeteCalc.strengthSecondsFromMeters('gradoni-corsa', 100), 0, 'gradoni-corsa non ha più un equivalente in metri (è a ripetizioni)');
+  assertEqual(RipeteCalc.strengthSecondsFromMeters('gradoni-corsa', 90), 50, 'strengthSecondsFromMeters("gradoni-corsa", 90) === 50" (90m/1,8m/s)');
+  assertEqual(Math.round(RipeteCalc.strengthVolumeEquivalent(50, 'gradoni-corsa')), 385, '50" di gradoni di corsa veloce === 385 m equivalenti (esatto)');
 
   assertEqual(RipeteCalc.strengthVolumeEquivalent(0, 'skip-gradini'), 0, 'strengthVolumeEquivalent(0, ...) === 0');
   assertEqual(RipeteCalc.strengthVolumeEquivalent(100, 'non-esiste'), 0, 'strengthVolumeEquivalent con chiave sconosciuta === 0');
