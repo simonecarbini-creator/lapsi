@@ -1,5 +1,5 @@
-const APP_BUILD = '2026-12-11e';
-console.log('[Lapsi] build', APP_BUILD, '— grafico della serie di ripetute anche nei Militari, indipendente dal passo dell\'atleta');
+const APP_BUILD = '2026-12-11f';
+console.log('[Lapsi] build', APP_BUILD, '— grafico della serie già visibile mentre si crea l\'allenamento, non solo dopo "Calcola serie"');
 
 // Autodifesa contro l'HTML in cache: su iPhone, un'icona salvata in Home può
 // restare bloccata su un index.html vecchio mentre questo script (grazie al
@@ -8869,6 +8869,20 @@ function masterSeriesBuilderMarkup(entry) {
   const strengthKm = masterSeriesStrengthVolumeMeters(state.strength) / 1000;
   const rawKm = totalMeters / 1000;
   const totalKm = Math.max(0, rawKm - gapDeductionKm - restDeductionKm + strengthKm);
+  // I "blocchi di corsa" del giorno di forza sono ripetute vere e proprie
+  // (stesso oggetto, vedi masterSeriesDefaultStrengthRepeat): servono sia
+  // nei risultati (previsione di tempo) sia nel grafico, in entrambi i casi
+  // mentre si costruisce la serie e dopo "Calcola serie" — vedi sotto.
+  // Possono anche loro essere un gruppo "×N" (stesso meccanismo dei blocchi
+  // normali).
+  const repeatItems = state.strength.enabled
+    ? masterSeriesExpandGroupedBlocks(state.strength.items.filter((item) => item.kind === 'repeat'))
+    : [];
+  // Grafico a barre della struttura della serie (vedi
+  // masterSeriesWorkoutChartSegments): già visibile mentre si costruisce,
+  // non solo dopo "Calcola serie" — come l'anteprima di Garmin Connect
+  // allegata in conversazione, che mostra le fasi colorate fin da subito.
+  const chartMarkup = masterSeriesWorkoutChartMarkup(masterSeriesWorkoutChartSegments([...repeatItems, ...expandedBlocks]));
 
   // Dopo "Calcola serie" i blocchi da compilare (e i pulsanti per costruirli)
   // spariscono: restano solo il risultato e il totale, con un'icona reload
@@ -8883,15 +8897,6 @@ function masterSeriesBuilderMarkup(entry) {
     // uno di questi (vedi masterSeriesMode) non ha senso mostrare
     // "Volume: 0,00 km (0 ripetute)".
     const hasBlocks = expandedBlocks.some((block) => block.kind !== 'rest' && block.kind !== 'fartlek' && block.kind !== 'curve');
-    // I "blocchi di corsa" del giorno di forza sono ripetute vere e proprie
-    // (stesso oggetto, vedi masterSeriesDefaultStrengthRepeat): anche loro
-    // hanno una previsione di tempo da mostrare qui, non solo il volume già
-    // conteggiato in strengthKm — altrimenti finendo la seduta con uno di
-    // questi non comparivano previsioni, sembrava rotto. Possono anche loro
-    // essere un gruppo "×N" (stesso meccanismo dei blocchi normali).
-    const repeatItems = state.strength.enabled
-      ? masterSeriesExpandGroupedBlocks(state.strength.items.filter((item) => item.kind === 'repeat'))
-      : [];
     const strengthRestItems = state.strength.enabled ? state.strength.items.filter((item) => item.kind === 'rest') : [];
     const volumeSuffixParts = [];
     if (gapDeductionKm > 0) {
@@ -8913,7 +8918,6 @@ function masterSeriesBuilderMarkup(entry) {
     const { volumeLine: strengthVolumeLine, eccentricLine: strengthEccentricLine } = state.strength.enabled
       ? masterSeriesStrengthSummaryLines(state.strength)
       : { volumeLine: '', eccentricLine: '' };
-    const chartSegments = masterSeriesWorkoutChartSegments([...repeatItems, ...expandedBlocks]);
     return `
       <div class="mtest-proj-group mseries-proj-group">
         <span class="mtest-proj-group-label mtest-proj-group-label-thousand">Ripetute</span>
@@ -8924,7 +8928,7 @@ function masterSeriesBuilderMarkup(entry) {
               : strengthVolumeLine}
             <button type="button" class="mseries-reload-btn" data-id="${entry.id}" aria-label="Modifica allenamento" title="Modifica allenamento">✎</button>
           </div>
-          ${masterSeriesWorkoutChartMarkup(chartSegments)}
+          ${chartMarkup}
           ${state.strength.enabled ? strengthEccentricLine : ''}
           ${repeatItems.map((item) => {
             // Stesso compare dei blocchi normali sotto: senza, "Confronta" sui
@@ -8984,6 +8988,7 @@ function masterSeriesBuilderMarkup(entry) {
       <span class="mtest-proj-group-label mtest-proj-group-label-thousand">Ripetute</span>
       ${masterSeriesModeMarkup(entry.id, mode)}
       ${masterSeriesStrengthMarkup(state.strength, vam)}
+      ${chartMarkup}
       <div class="mseries-blocks">${blocksMarkup}</div>
       ${mode !== 'ripetute' ? '' : `
         <div class="mseries-add-row">
@@ -12448,11 +12453,19 @@ function milSeriesEditorMarkup() {
       `).join('')}
     </div>
   `;
+  // Stesso grafico a barre già visibile mentre si costruisce la serie (vedi
+  // masterSeriesBuilderMarkup) — qui i blocchi non sono ancora "espansi"
+  // (×N resta un unico blocco finché non si salva/calcola).
+  const repeatItems = milSeriesState.strength.enabled
+    ? masterSeriesExpandGroupedBlocks(milSeriesState.strength.items.filter((item) => item.kind === 'repeat'))
+    : [];
+  const chartMarkup = masterSeriesWorkoutChartMarkup(masterSeriesWorkoutChartSegments([...repeatItems, ...masterSeriesExpandGroupedBlocks(milSeriesState.blocks)]));
   return `
     <div class="mil-series-panel">
       <p class="vsp-intro">Configura l'allenamento: vale per tutti gli atleti ancora in corso, ciascuno sul proprio passo.</p>
       ${modeMarkup}
       ${masterSeriesStrengthMarkup(milSeriesState.strength)}
+      ${chartMarkup}
       <div class="mseries-blocks">${blocksMarkup}</div>
       ${mode !== 'ripetute' ? '' : `
         <div class="mseries-add-row">
